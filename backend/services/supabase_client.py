@@ -1,0 +1,78 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+from supabase import Client, create_client
+from config import settings
+
+_supabase_client: Client | None = None
+_MEMORIA_FALLBACK: dict[str, dict] = {}
+
+
+def get_supabase() -> Client | None:
+    global _supabase_client
+    if _supabase_client is not None:
+        return _supabase_client
+
+    if settings.supabase_url and settings.supabase_key:
+        _supabase_client = create_client(settings.supabase_url, settings.supabase_key)
+    return _supabase_client
+
+
+def crear_sesion_defensa(payload: dict) -> dict:
+    db = get_supabase()
+    if db is not None:
+        res = db.table("evaluaciones_defensa").insert(payload).execute()
+        return res.data[0]
+
+    sesion_id = str(uuid4())
+    registro = {
+        "id": sesion_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "decision_instructor": "PENDIENTE",
+        "observacion_instructor": "",
+        **payload,
+    }
+    _MEMORIA_FALLBACK[sesion_id] = registro
+    return registro
+
+
+def obtener_sesion_defensa(sesion_id: str) -> dict | None:
+    db = get_supabase()
+    if db is not None:
+        res = db.table("evaluaciones_defensa").select("*").eq("id", sesion_id).execute()
+        return res.data[0] if res.data else None
+
+    return _MEMORIA_FALLBACK.get(sesion_id)
+
+
+def actualizar_sesion_defensa(sesion_id: str, cambios: dict) -> dict | None:
+    db = get_supabase()
+    if db is not None:
+        res = (
+            db.table("evaluaciones_defensa")
+            .update(cambios)
+            .eq("id", sesion_id)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+
+    if sesion_id not in _MEMORIA_FALLBACK:
+        return None
+    _MEMORIA_FALLBACK[sesion_id].update(cambios)
+    return _MEMORIA_FALLBACK[sesion_id]
+
+
+def listar_ultimas_sesiones(limite: int = 15) -> list[dict]:
+    db = get_supabase()
+    if db is not None:
+        res = (
+            db.table("evaluaciones_defensa")
+            .select("id, created_at, estudiante_nombre, lenguaje, diagnostico_ia, decision_instructor")
+            .order("created_at", desc=True)
+            .limit(limite)
+            .execute()
+        )
+        return res.data or []
+
+    sesiones = list(_MEMORIA_FALLBACK.values())
+    sesiones.sort(key=lambda x: x["created_at"], reverse=True)
+    return sesiones[:limite]
