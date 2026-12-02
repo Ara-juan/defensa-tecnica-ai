@@ -10,9 +10,9 @@ from schemas import (
     PreguntaConRubrica,
     PreguntaPublica,
 )
-from backend.services.auditor_agent import generar_auditoria_codigo
-from backend.services.evaluator_agent import evaluar_respuestas_defensa
-from backend.services.supabase_client import (
+from services.auditor_agent import generar_auditoria_codigo
+from services.evaluator_agent import evaluar_respuestas_defensa
+from services.supabase_client import (
     actualizar_sesion_defensa,
     crear_sesion_defensa,
     get_supabase,
