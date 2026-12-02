@@ -1,56 +1,84 @@
-import { useState } from "react";
-import CodeSubmission from "./components/CodeSubmission";
+import { useEffect, useState } from "react";
+import { CheckCircle2, ClipboardList, Code2, Hourglass, RefreshCw } from "lucide-react";
 import DefenseRoom from "./components/DefenseRoom";
+import InstructorDashboard from "./components/InstructorDashboard";
 import VerdictReport from "./components/VerdictReport";
-import { evaluarDefensa, iniciarDefensa } from "./services/api";
+import { evaluarDefensa, obtenerSesionPublica } from "./services/api";
 
 export default function App() {
-  const [paso, setPaso] = useState("envio"); // "envio" | "defensa" | "veredicto"
-  const [cargando, setCargando] = useState(false);
-  const [error, setError] = useState("");
+  // Rol activo en interfaz: "estudiante" | "instructor"
+  const [modoRol, setModoRol] = useState("estudiante");
 
-  const [sesion, setSesion] = useState(null);
-  const [codigoActual, setCodigoActual] = useState("");
-  const [casoDemoActivo, setCasoDemoActivo] = useState(null);
-  const [resultadoFinal, setResultadoFinal] = useState(null);
+  // Estados del portal estudiante
+  const [codigoSesionInput, setCodigoSesionInput] = useState("");
+  const [sesionEstudiante, setSesionEstudiante] = useState(null);
+  const [cargandoSesion, setCargandoSesion] = useState(false);
+  const [evaluando, setEvaluando] = useState(false);
+  const [errorEstudiante, setErrorEstudiante] = useState("");
 
-  async function handleIniciar(payload, casoDemo) {
-    setCargando(true);
-    setError("");
+  // Estados del visor de revisión del instructor
+  const [detalleInstructor, setDetalleInstructor] = useState(null);
+  const [claveInstructorActiva, setClaveInstructorActiva] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const defensaId = params.get("defensa");
+    if (defensaId) {
+      setModoRol("estudiante");
+      setCodigoSesionInput(defensaId);
+      cargarSesionEstudiante(defensaId);
+    }
+  }, []);
+
+  async function cargarSesionEstudiante(idLimpio) {
+    const id = (idLimpio || codigoSesionInput).trim();
+    if (!id) return;
+
+    setCargandoSesion(true);
+    setErrorEstudiante("");
     try {
-      const data = await iniciarDefensa(payload);
-      setSesion(data);
-      setCodigoActual(payload.codigo_fuente);
-      setCasoDemoActivo(casoDemo);
-      setPaso("defensa");
+      const data = await obtenerSesionPublica(id);
+      setSesionEstudiante(data);
+      const url = new URL(window.location.href);
+      url.searchParams.set("defensa", data.sesion_id);
+      window.history.replaceState({}, "", url);
     } catch (err) {
-      setError(err.message || "No se pudo conectar con el servidor de auditoría.");
+      setErrorEstudiante(err.message || "No se encontró la evaluación solicitada.");
+      setSesionEstudiante(null);
     } finally {
-      setCargando(false);
+      setCargandoSesion(false);
     }
   }
 
-  async function handleFinalizarDefensa(payloadEvaluacion) {
-    setCargando(true);
-    setError("");
+  async function handleFinalizarDefensaEstudiante(payloadEvaluacion) {
+    if (!sesionEstudiante) return;
+    setEvaluando(true);
+    setErrorEstudiante("");
     try {
-      const data = await evaluarDefensa(sesion.sesion_id, payloadEvaluacion);
-      setResultadoFinal(data);
-      setPaso("veredicto");
+      const resp = await evaluarDefensa(sesionEstudiante.sesion_id, payloadEvaluacion);
+      setSesionEstudiante({
+        ...sesionEstudiante,
+        estado: resp.estado || "EN_REVISION",
+      });
     } catch (err) {
-      setError(err.message || "Error al evaluar las respuestas de la defensa.");
+      setErrorEstudiante(err.message || "Error al enviar la sustentación.");
     } finally {
-      setCargando(false);
+      setEvaluando(false);
     }
   }
 
-  function handleReiniciar() {
-    setPaso("envio");
-    setSesion(null);
-    setCodigoActual("");
-    setCasoDemoActivo(null);
-    setResultadoFinal(null);
-    setError("");
+  function salirDeSesionEstudiante() {
+    setSesionEstudiante(null);
+    setCodigoSesionInput("");
+    setErrorEstudiante("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("defensa");
+    window.history.replaceState({}, "", url);
+  }
+
+  function handleAbrirRevisionInstructor(detalle, key) {
+    setDetalleInstructor(detalle);
+    setClaveInstructorActiva(key);
   }
 
   return (
@@ -66,47 +94,144 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="stepper" aria-label="Progreso de evaluación">
-          <span className={`step-pill ${paso === "envio" ? "active" : "done"}`}>
-            1. Código
-          </span>
-          <span
-            className={`step-pill ${
-              paso === "defensa" ? "active" : paso === "veredicto" ? "done" : ""
-            }`}
+        <nav className="stepper" aria-label="Selector de rol">
+          <button
+            type="button"
+            className={`step-pill ${modoRol === "estudiante" ? "active" : ""}`}
+            style={{ cursor: "pointer", border: "none" }}
+            onClick={() => {
+              setModoRol("estudiante");
+              setDetalleInstructor(null);
+            }}
           >
-            2. Defensa (3 min)
-          </span>
-          <span className={`step-pill ${paso === "veredicto" ? "active" : ""}`}>
-            3. Veredicto
-          </span>
+            <Code2 size={14} style={{ marginRight: "0.35rem", verticalAlign: "middle" }} />
+            Portal Estudiante
+          </button>
+
+          <button
+            type="button"
+            className={`step-pill ${modoRol === "instructor" ? "active" : ""}`}
+            style={{ cursor: "pointer", border: "none" }}
+            onClick={() => {
+              setModoRol("instructor");
+              setDetalleInstructor(null);
+            }}
+          >
+            <ClipboardList size={14} style={{ marginRight: "0.35rem", verticalAlign: "middle" }} />
+            Consola Instructor
+          </button>
         </nav>
       </header>
 
       <main className="main-container">
-        {paso === "envio" && (
-          <CodeSubmission
-            onIniciar={handleIniciar}
-            cargando={cargando}
-            error={error}
-          />
-        )}
+        {modoRol === "instructor" ? (
+          detalleInstructor ? (
+            <VerdictReport
+              resultado={detalleInstructor}
+              modoInstructor={true}
+              instructorKey={claveInstructorActiva}
+              onVolver={() => setDetalleInstructor(null)}
+            />
+          ) : (
+            <InstructorDashboard onAbrirRevision={handleAbrirRevisionInstructor} />
+          )
+        ) : !sesionEstudiante ? (
+          <div className="panel" style={{ maxWidth: "560px", margin: "2rem auto" }}>
+            <div className="panel-header">
+              <span className="panel-title">Acceso a Sustentación Asignada</span>
+            </div>
+            <p style={{ fontSize: "0.9rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
+              Abre el enlace directo enviado por tu instructor o pega aquí el código de sesión de
+              tu evaluación para iniciar tu defensa o consultar tu acta calificada.
+            </p>
 
-        {paso === "defensa" && sesion && (
+            {errorEstudiante && <div className="error-banner">{errorEstudiante}</div>}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                cargarSesionEstudiante(codigoSesionInput);
+              }}
+            >
+              <div className="field-group">
+                <label className="field-label" htmlFor="codigo-sesion-est">
+                  Código de evaluación (UUID)
+                </label>
+                <input
+                  id="codigo-sesion-est"
+                  className="input-control"
+                  type="text"
+                  required
+                  placeholder="Ej. 3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                  value={codigoSesionInput}
+                  onChange={(e) => setCodigoSesionInput(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={cargandoSesion || !codigoSesionInput.trim()}
+              >
+                {cargandoSesion ? "Buscando evaluación..." : "Ingresar a mi evaluación"}
+              </button>
+            </form>
+          </div>
+        ) : sesionEstudiante.estado === "ASIGNADA" ? (
           <DefenseRoom
-            sesion={sesion}
-            codigoFuente={codigoActual}
-            casoDemo={casoDemoActivo}
-            onFinalizarDefensa={handleFinalizarDefensa}
-            evaluando={cargando}
-            error={error}
+            sesion={sesionEstudiante}
+            codigoFuente={sesionEstudiante.codigo_fuente}
+            onFinalizarDefensa={handleFinalizarDefensaEstudiante}
+            evaluando={evaluando}
+            error={errorEstudiante}
           />
-        )}
+        ) : sesionEstudiante.estado === "EN_REVISION" ? (
+          <div className="panel" style={{ maxWidth: "580px", margin: "2rem auto" }}>
+            <div className="panel-header">
+              <span className="panel-title">
+                <Hourglass size={18} />
+                Sustentación Registrada y en Revisión
+              </span>
+            </div>
 
-        {paso === "veredicto" && resultadoFinal && (
+            <div className="audit-item" style={{ marginBottom: "1rem" }}>
+              <div className="audit-item-header">
+                <span>Estudiante: {sesionEstudiante.estudiante_nombre}</span>
+                <span className="badge-verdict badge-warn">Pendiente de dictamen</span>
+              </div>
+              <p style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                Tus respuestas y la evidencia técnica ya fueron procesadas y enviadas a la bandeja
+                de tu instructor. Una vez el instructor emita el dictamen oficial, podrás ver tu
+                resultado aquí mismo o recibirlo por WhatsApp / correo.
+              </p>
+            </div>
+
+            <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={cargandoSesion}
+                onClick={() => cargarSesionEstudiante(sesionEstudiante.sesion_id)}
+              >
+                <RefreshCw size={15} />
+                {cargandoSesion ? "Verificando..." : "Comprobar si ya fue calificada"}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={salirDeSesionEstudiante}
+              >
+                <CheckCircle2 size={15} />
+                Finalizar y salir
+              </button>
+            </div>
+          </div>
+        ) : (
           <VerdictReport
-            resultado={resultadoFinal}
-            onReiniciar={handleReiniciar}
+            resultado={sesionEstudiante}
+            modoInstructor={false}
+            onVolver={salirDeSesionEstudiante}
           />
         )}
       </main>

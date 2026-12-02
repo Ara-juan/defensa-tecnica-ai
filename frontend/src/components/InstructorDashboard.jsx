@@ -1,0 +1,672 @@
+import { useEffect, useState } from "react";
+import {
+  Check,
+  ClipboardList,
+  Copy,
+  ExternalLink,
+  Eye,
+  KeyRound,
+  LogOut,
+  Mail,
+  MessageCircle,
+  PlusCircle,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
+import {
+  iniciarDefensa,
+  listarSesionesInstructor,
+  obtenerDetalleSesionInstructor,
+  verificarClaveInstructor,
+} from "../services/api";
+
+const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_key";
+
+const CASOS_DEMO = [
+  {
+    id: "caso-a",
+    etiqueta: "Plantilla Demo A: FastAPI + SQL",
+    estudiante_nombre: "Camila Restrepo",
+    contacto_estudiante: "",
+    lenguaje: "Python",
+    codigo_fuente: `from fastapi import APIRouter, HTTPException, status
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from passlib.context import CryptContext
+from models import Usuario
+from schemas import UsuarioCreate
+
+router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+@router.post("/", status_code=status.HTTP_201_CREATED)
+def registrar_usuario(payload: UsuarioCreate, db: Session):
+    correo_normalizado = payload.correo.strip().lower()
+    hash_seguro = pwd_context.hash(payload.password)
+
+    nuevo_usuario = Usuario(
+        nombre=payload.nombre.strip(),
+        correo=correo_normalizado,
+        password_hash=hash_seguro,
+    )
+
+    try:
+        db.add(nuevo_usuario)
+        db.commit()
+        db.refresh(nuevo_usuario)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El correo electrónico ya se encuentra registrado.",
+        )
+
+    return {"id": nuevo_usuario.id, "correo": nuevo_usuario.correo}`,
+  },
+  {
+    id: "caso-b",
+    etiqueta: "Plantilla Demo B: React Hooks",
+    estudiante_nombre: "Mateo Gómez",
+    contacto_estudiante: "",
+    lenguaje: "JavaScript / React",
+    codigo_fuente: `import { useEffect, useState } from "react";
+
+export function useCatalogoFiltrado(categoriaId, busqueda) {
+  const [items, setItems] = useState([]);
+  const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setCargando(true);
+      try {
+        const params = new URLSearchParams({ categoria: categoriaId, q: busqueda });
+        const res = await fetch(\`/api/productos?\${params}\`, { signal: controller.signal });
+        const data = await res.json();
+        setItems(data.resultados || []);
+      } catch (err) {
+        if (err.name !== "AbortError") setItems([]);
+      } finally {
+        setCargando(false);
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [categoriaId, busqueda]);
+
+  return { items, cargando };
+}`,
+  },
+];
+
+export function construirEnlaceDefensa(sesionId) {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return `${base}?defensa=${sesionId}`;
+}
+
+export function construirUrlWhatsApp(contacto, mensaje) {
+  const textoCodificado = encodeURIComponent(mensaje);
+  const soloDigitos = (contacto || "").replace(/\D/g, "");
+  if (soloDigitos.length >= 10) {
+    const numeroIntl =
+      soloDigitos.length === 10 && soloDigitos.startsWith("3")
+        ? `57${soloDigitos}`
+        : soloDigitos;
+    return `https://wa.me/${numeroIntl}?text=${textoCodificado}`;
+  }
+  return `https://wa.me/?text=${textoCodificado}`;
+}
+
+export function construirUrlCorreo(contacto, asunto, cuerpo) {
+  const destinatario = (contacto || "").includes("@") ? contacto.trim() : "";
+  return `mailto:${destinatario}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
+}
+
+export default function InstructorDashboard({ onAbrirRevision }) {
+  const [instructorKey, setInstructorKey] = useState(
+    () => sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR) || ""
+  );
+  const [claveInput, setClaveInput] = useState("");
+  const [autenticando, setAutenticando] = useState(false);
+  const [errorAuth, setErrorAuth] = useState("");
+
+  const [sesiones, setSesiones] = useState([]);
+  const [cargandoLista, setCargandoLista] = useState(false);
+  const [filtroEstado, setFiltroEstado] = useState("TODOS");
+  const [abriendoId, setAbriendoId] = useState("");
+
+  // Formulario para asignar nueva defensa
+  const [mostrarFormulario, setMostrarFormulario] = useState(true);
+  const [estudianteNombre, setEstudianteNombre] = useState("");
+  const [contactoEstudiante, setContactoEstudiante] = useState("");
+  const [lenguaje, setLenguaje] = useState("Python");
+  const [codigoFuente, setCodigoFuente] = useState("");
+  const [creandoCaso, setCreandoCaso] = useState(false);
+  const [errorCrear, setErrorCrear] = useState("");
+  const [asignacionCreada, setAsignacionCreada] = useState(null);
+  const [copiadoId, setCopiadoId] = useState("");
+
+  useEffect(() => {
+    if (instructorKey) {
+      cargarSesiones(instructorKey);
+    }
+  }, [instructorKey]);
+
+  async function cargarSesiones(clave) {
+    setCargandoLista(true);
+    try {
+      const data = await listarSesionesInstructor(clave);
+      setSesiones(data.items || []);
+    } catch (err) {
+      if (err.message?.toLowerCase().includes("denegado")) {
+        sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+        setInstructorKey("");
+      }
+    } finally {
+      setCargandoLista(false);
+    }
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    const clave = claveInput.trim();
+    if (!clave) return;
+    setAutenticando(true);
+    setErrorAuth("");
+    try {
+      await verificarClaveInstructor(clave);
+      sessionStorage.setItem(STORAGE_KEY_INSTRUCTOR, clave);
+      setInstructorKey(clave);
+      setClaveInput("");
+    } catch (err) {
+      setErrorAuth(err.message || "Clave de administrador inválida.");
+    } finally {
+      setAutenticando(false);
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+    setInstructorKey("");
+    setSesiones([]);
+    setAsignacionCreada(null);
+  }
+
+  function cargarPlantillaDemo(caso) {
+    setEstudianteNombre(caso.estudiante_nombre);
+    setContactoEstudiante(caso.contacto_estudiante);
+    setLenguaje(caso.lenguaje);
+    setCodigoFuente(caso.codigo_fuente);
+    setErrorCrear("");
+    setAsignacionCreada(null);
+  }
+
+  async function handleAsignarCaso(e) {
+    e.preventDefault();
+    if (codigoFuente.trim().length < 20) {
+      setErrorCrear("Ingresa un fragmento de código de al menos 20 caracteres.");
+      return;
+    }
+    setCreandoCaso(true);
+    setErrorCrear("");
+    try {
+      const resp = await iniciarDefensa(
+        {
+          estudiante_nombre: estudianteNombre.trim(),
+          contacto_estudiante: contactoEstudiante.trim(),
+          lenguaje,
+          codigo_fuente: codigoFuente,
+        },
+        instructorKey
+      );
+      setAsignacionCreada(resp);
+      setEstudianteNombre("");
+      setContactoEstudiante("");
+      setCodigoFuente("");
+      await cargarSesiones(instructorKey);
+    } catch (err) {
+      setErrorCrear(err.message || "Error al generar la auditoría del caso.");
+    } finally {
+      setCreandoCaso(false);
+    }
+  }
+
+  async function handleInspeccionarSesion(sesionId) {
+    setAbriendoId(sesionId);
+    try {
+      const detalle = await obtenerDetalleSesionInstructor(sesionId, instructorKey);
+      onAbrirRevision(detalle, instructorKey);
+    } catch (err) {
+      alert(err.message || "No se pudo cargar el detalle de la sesión.");
+    } finally {
+      setAbriendoId("");
+    }
+  }
+
+  function copiarEnlace(sesionId) {
+    const url = construirEnlaceDefensa(sesionId);
+    navigator.clipboard.writeText(url);
+    setCopiadoId(sesionId);
+    setTimeout(() => setCopiadoId(""), 2500);
+  }
+
+  if (!instructorKey) {
+    return (
+      <div className="panel" style={{ maxWidth: "480px", margin: "2rem auto" }}>
+        <div className="panel-header">
+          <span className="panel-title">
+            <KeyRound size={18} />
+            Acceso Exclusivo para Instructores
+          </span>
+        </div>
+        <p style={{ fontSize: "0.9rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
+          Ingresa tu clave de administrador para asignar casos de código a los estudiantes, revisar
+          la bandeja de sustentaciones y emitir dictámenes oficiales.
+        </p>
+        <form onSubmit={handleLogin}>
+          <div className="field-group">
+            <label className="field-label" htmlFor="clave-admin-consola">
+              Clave de administrador
+            </label>
+            <input
+              id="clave-admin-consola"
+              className="input-control"
+              type="password"
+              placeholder="Ej. SENA-ADMIN-2026"
+              value={claveInput}
+              onChange={(e) => setClaveInput(e.target.value)}
+            />
+          </div>
+          {errorAuth && <div className="error-banner">{errorAuth}</div>}
+          <button type="submit" className="btn btn-primary" disabled={autenticando || !claveInput.trim()}>
+            {autenticando ? "Verificando credenciales..." : "Ingresar a consola del instructor"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const sesionesFiltradas = sesiones.filter((s) => {
+    const est = s.estado || (s.diagnostico_ia ? "EN_REVISION" : "ASIGNADA");
+    if (filtroEstado === "TODOS") return true;
+    return est === filtroEstado;
+  });
+
+  return (
+    <div className="cards-stack">
+      {/* Barra superior del Instructor */}
+      <div className="panel">
+        <div className="panel-header" style={{ marginBottom: 0 }}>
+          <span className="panel-title">
+            <ClipboardList size={18} />
+            Consola del Instructor — Asignación y Calificación
+          </span>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setMostrarFormulario((prev) => !prev)}
+            >
+              <PlusCircle size={15} />
+              {mostrarFormulario ? "Ocultar formulario" : "Asignar nuevo caso"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => cargarSesiones(instructorKey)}
+              disabled={cargandoLista}
+            >
+              <RefreshCw size={15} />
+              {cargandoLista ? "Actualizando..." : "Actualizar tabla"}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={handleLogout}>
+              <LogOut size={15} />
+              Salir
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Formulario para que el Instructor asigne el código */}
+      {mostrarFormulario && (
+        <div className="panel">
+          <div className="panel-header">
+            <span className="panel-title">Asignar Caso Técnico a Estudiante</span>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {CASOS_DEMO.map((caso) => (
+                <button
+                  key={caso.id}
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => cargarPlantillaDemo(caso)}
+                >
+                  <Sparkles size={14} />
+                  {caso.etiqueta}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {errorCrear && <div className="error-banner">{errorCrear}</div>}
+
+          <form onSubmit={handleAsignarCaso}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "1rem",
+              }}
+            >
+              <div className="field-group">
+                <label className="field-label" htmlFor="est-nombre">
+                  Nombre completo del estudiante *
+                </label>
+                <input
+                  id="est-nombre"
+                  className="input-control"
+                  type="text"
+                  required
+                  placeholder="Ej. Laura Martínez"
+                  value={estudianteNombre}
+                  onChange={(e) => setEstudianteNombre(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="est-contacto">
+                  WhatsApp o Correo del estudiante (opcional)
+                </label>
+                <input
+                  id="est-contacto"
+                  className="input-control"
+                  type="text"
+                  placeholder="Ej. 3104567890 o laura@correo.com"
+                  value={contactoEstudiante}
+                  onChange={(e) => setContactoEstudiante(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="est-lenguaje">
+                  Lenguaje del módulo
+                </label>
+                <select
+                  id="est-lenguaje"
+                  className="select-control"
+                  value={lenguaje}
+                  onChange={(e) => setLenguaje(e.target.value)}
+                >
+                  <option value="Python">Python</option>
+                  <option value="JavaScript / React">JavaScript / React</option>
+                  <option value="Java">Java</option>
+                  <option value="SQL">SQL</option>
+                  <option value="TypeScript">TypeScript</option>
+                  <option value="PHP">PHP</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="codigo-asignado">
+                Código fuente que el estudiante deberá sustentar *
+              </label>
+              <textarea
+                id="codigo-asignado"
+                className="textarea-control"
+                rows={8}
+                required
+                style={{ fontFamily: "monospace", fontSize: "0.86rem" }}
+                placeholder="Pega aquí el módulo, endpoint, componente o consulta que asignas al estudiante..."
+                value={codigoFuente}
+                onChange={(e) => setCodigoFuente(e.target.value)}
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary" disabled={creandoCaso}>
+              {creandoCaso
+                ? "Agente Auditor generando preguntas y enlace..."
+                : "Generar enlace de defensa y asignar"}
+            </button>
+          </form>
+
+          {asignacionCreada && (
+            <div
+              className="audit-item"
+              style={{
+                marginTop: "1.25rem",
+                borderColor: "var(--status-ok)",
+                background: "rgba(16, 185, 129, 0.08)",
+              }}
+            >
+              <div className="audit-item-header">
+                <span style={{ color: "var(--status-ok)", fontWeight: 600 }}>
+                  Caso asignado a {asignacionCreada.estudiante_nombre} (Complejidad:{" "}
+                  {asignacionCreada.nivel_complejidad})
+                </span>
+                <span>ID: {asignacionCreada.sesion_id.slice(0, 8)}...</span>
+              </div>
+              <p style={{ fontSize: "0.86rem", marginBottom: "0.75rem" }}>
+                Comparte este enlace único con el estudiante para que presente su defensa
+                cronometrada de 3 minutos:
+              </p>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  marginBottom: "0.75rem",
+                }}
+              >
+                <input
+                  className="input-control"
+                  readOnly
+                  value={construirEnlaceDefensa(asignacionCreada.sesion_id)}
+                  style={{ flex: "1 1 280px", fontSize: "0.82rem" }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => copiarEnlace(asignacionCreada.sesion_id)}
+                >
+                  {copiadoId === asignacionCreada.sesion_id ? (
+                    <>
+                      <Check size={14} /> Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} /> Copiar enlace
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                <a
+                  className="btn btn-primary"
+                  href={construirUrlWhatsApp(
+                    asignacionCreada.contacto_estudiante,
+                    `Hola ${asignacionCreada.estudiante_nombre}, te he asignado tu Defensa Técnica Relámpago (${asignacionCreada.lenguaje}). Ingresa aquí para sustentar tu código (3 min): ${construirEnlaceDefensa(asignacionCreada.sesion_id)}`
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <MessageCircle size={15} />
+                  Enviar por WhatsApp
+                </a>
+
+                <a
+                  className="btn btn-secondary"
+                  href={construirUrlCorreo(
+                    asignacionCreada.contacto_estudiante,
+                    `Asignación: Defensa Técnica Relámpago (${asignacionCreada.lenguaje})`,
+                    `Hola ${asignacionCreada.estudiante_nombre},\n\nTienes asignada una sustentación técnica de código en la plataforma Defensa Técnica Relámpago.\n\nAccede a tu evaluación en el siguiente enlace:\n${construirEnlaceDefensa(asignacionCreada.sesion_id)}\n\nRecuerda que cuentas con 60 segundos por pregunta.`
+                  )}
+                >
+                  <Mail size={15} />
+                  Enviar por Correo
+                </a>
+
+                <a
+                  className="btn btn-ghost"
+                  href={construirEnlaceDefensa(asignacionCreada.sesion_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <ExternalLink size={14} />
+                  Abrir enlace en otra pestaña
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tabla de Resultados y Calificación (Solo Instructor) */}
+      <div className="panel">
+        <div className="panel-header">
+          <span className="panel-title">Bandeja de Evaluaciones de Estudiantes</span>
+          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+            {[
+              { id: "TODOS", label: "Todas" },
+              { id: "ASIGNADA", label: "Asignadas" },
+              { id: "EN_REVISION", label: "Por calificar" },
+              { id: "CALIFICADA", label: "Calificadas" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`btn ${filtroEstado === tab.id ? "btn-primary" : "btn-ghost"}`}
+                style={{ padding: "0.35rem 0.7rem", fontSize: "0.8rem" }}
+                onClick={() => setFiltroEstado(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {sesionesFiltradas.length === 0 ? (
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
+            No hay evaluaciones registradas en esta categoría todavía.
+          </p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr
+                  style={{
+                    borderBottom: "1px solid var(--border-subtle, #27272a)",
+                    textAlign: "left",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <th style={{ padding: "0.65rem 0.5rem" }}>Estudiante</th>
+                  <th style={{ padding: "0.65rem 0.5rem" }}>Lenguaje</th>
+                  <th style={{ padding: "0.65rem 0.5rem" }}>Estado</th>
+                  <th style={{ padding: "0.65rem 0.5rem" }}>Índice IA</th>
+                  <th style={{ padding: "0.65rem 0.5rem" }}>Dictamen Oficial</th>
+                  <th style={{ padding: "0.65rem 0.5rem", textAlign: "right" }}>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sesionesFiltradas.map((item) => {
+                  const estado =
+                    item.estado || (item.diagnostico_ia ? "EN_REVISION" : "ASIGNADA");
+                  const indiceIa = item.diagnostico_ia?.indice_autoria;
+
+                  return (
+                    <tr
+                      key={item.id}
+                      style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+                    >
+                      <td style={{ padding: "0.75rem 0.5rem" }}>
+                        <strong>{item.estudiante_nombre}</strong>
+                        {item.contacto_estudiante && (
+                          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                            {item.contacto_estudiante}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: "0.75rem 0.5rem" }}>{item.lenguaje}</td>
+                      <td style={{ padding: "0.75rem 0.5rem" }}>
+                        {estado === "ASIGNADA" && (
+                          <span className="telemetry-tag">Pendiente del estudiante</span>
+                        )}
+                        {estado === "EN_REVISION" && (
+                          <span className="badge-verdict badge-warn">Por calificar</span>
+                        )}
+                        {estado === "CALIFICADA" && (
+                          <span className="badge-verdict badge-ok">Calificada</span>
+                        )}
+                      </td>
+                      <td style={{ padding: "0.75rem 0.5rem" }}>
+                        {typeof indiceIa === "number" ? <strong>{indiceIa}%</strong> : "—"}
+                      </td>
+                      <td style={{ padding: "0.75rem 0.5rem" }}>
+                        {item.decision_instructor || "PENDIENTE"}
+                      </td>
+                      <td style={{ padding: "0.75rem 0.5rem", textAlign: "right" }}>
+                        {estado === "ASIGNADA" ? (
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              gap: "0.4rem",
+                              justifyContent: "flex-end",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
+                              onClick={() => copiarEnlace(item.id)}
+                            >
+                              {copiadoId === item.id ? <Check size={14} /> : <Copy size={14} />}
+                              {copiadoId === item.id ? "Copiado" : "Enlace"}
+                            </button>
+                            <a
+                              className="btn btn-ghost"
+                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
+                              href={construirUrlWhatsApp(
+                                item.contacto_estudiante,
+                                `Hola ${item.estudiante_nombre}, aquí tienes el enlace para presentar tu Defensa Técnica Relámpago (${item.lenguaje}): ${construirEnlaceDefensa(item.id)}`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <MessageCircle size={14} />
+                              WhatsApp
+                            </a>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ padding: "0.35rem 0.75rem", fontSize: "0.8rem" }}
+                            disabled={abriendoId === item.id}
+                            onClick={() => handleInspeccionarSesion(item.id)}
+                          >
+                            <Eye size={14} />
+                            {abriendoId === item.id
+                              ? "Cargando..."
+                              : estado === "EN_REVISION"
+                              ? "Calificar entrega"
+                              : "Ver acta / Enviar"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,37 +1,65 @@
 import { useState } from "react";
-import { CheckCircle2, AlertTriangle, XCircle, RotateCcw, UserCheck, Lock, Unlock } from "lucide-react";
-import { registrarDecisionInstructor, verificarClaveInstructor } from "../services/api";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  Mail,
+  MessageCircle,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+import { registrarDecisionInstructor } from "../services/api";
+import {
+  construirEnlaceDefensa,
+  construirUrlCorreo,
+  construirUrlWhatsApp,
+} from "./InstructorDashboard";
 
-const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_key";
+const ETIQUETAS_DICTAMEN = {
+  APROBADO: "APROBADO — Evidencia Validada",
+  REFUERZO_ASIGNADO: "REFUERZO ASIGNADO — Cápsula Técnica",
+  SUSTENTACION_REQUERIDA: "SUSTENTACIÓN ORAL REQUERIDA",
+  PENDIENTE: "PENDIENTE DE REVISIÓN",
+};
 
-export default function VerdictReport({ resultado, onReiniciar }) {
-  const { diagnostico_ia: diag, telemetria, sesion_id, estudiante_nombre } = resultado;
-
-  const [instructorKey, setInstructorKey] = useState(
-    () => sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR) || ""
-  );
-  const [esInstructor, setEsInstructor] = useState(
-    () => Boolean(sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR))
-  );
-  const [claveInput, setClaveInput] = useState("");
-  const [verificandoClave, setVerificandoClave] = useState(false);
-  const [errorInstructor, setErrorInstructor] = useState("");
+export default function VerdictReport({
+  resultado,
+  modoInstructor = false,
+  instructorKey = "",
+  onVolver,
+}) {
+  const sesionId = resultado.sesion_id || resultado.id;
+  const diag = resultado.diagnostico_ia;
+  const telemetria = resultado.telemetria || {
+    cambios_pestana: 0,
+    pegados_detectados: 0,
+    tiempos_segundos: [],
+  };
 
   const [decisionActual, setDecisionActual] = useState(
     resultado.decision_instructor || "PENDIENTE"
   );
   const [decision, setDecision] = useState(
-    resultado.decision_instructor !== "PENDIENTE"
+    resultado.decision_instructor && resultado.decision_instructor !== "PENDIENTE"
       ? resultado.decision_instructor
-      : diag.veredicto_sugerido === "APROBAR_EVIDENCIA"
+      : diag?.veredicto_sugerido === "APROBAR_EVIDENCIA"
       ? "APROBADO"
-      : diag.veredicto_sugerido === "CAPSULA_REFUERZO"
+      : diag?.veredicto_sugerido === "CAPSULA_REFUERZO"
       ? "REFUERZO_ASIGNADO"
       : "SUSTENTACION_REQUERIDA"
   );
-  const [observacion, setObservacion] = useState("");
+  const [observacion, setObservacion] = useState(resultado.observacion_instructor || "");
   const [guardando, setGuardando] = useState(false);
-  const [guardadoOk, setGuardadoOk] = useState(false);
+  const [guardadoOk, setGuardadoOk] = useState(
+    resultado.estado === "CALIFICADA" ||
+      (resultado.decision_instructor && resultado.decision_instructor !== "PENDIENTE")
+  );
+  const [errorGuardar, setErrorGuardar] = useState("");
+  const [copiado, setCopiado] = useState(false);
+
+  if (!diag) return null;
 
   function renderBadgeVeredicto() {
     if (diag.veredicto_sugerido === "APROBAR_EVIDENCIA") {
@@ -55,42 +83,13 @@ export default function VerdictReport({ resultado, onReiniciar }) {
     );
   }
 
-  async function handleDesbloquearInstructor(e) {
-    e.preventDefault();
-    const claveLimpia = claveInput.trim();
-    if (!claveLimpia) return;
-
-    setVerificandoClave(true);
-    setErrorInstructor("");
-    try {
-      await verificarClaveInstructor(claveLimpia);
-      sessionStorage.setItem(STORAGE_KEY_INSTRUCTOR, claveLimpia);
-      setInstructorKey(claveLimpia);
-      setEsInstructor(true);
-      setClaveInput("");
-    } catch (err) {
-      setErrorInstructor(err.message || "Clave de instructor inválida.");
-    } finally {
-      setVerificandoClave(false);
-    }
-  }
-
-  function handleBloquearInstructor() {
-    sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
-    setInstructorKey("");
-    setEsInstructor(false);
-    setGuardadoOk(false);
-    setErrorInstructor("");
-  }
-
   async function handleGuardarDecision(e) {
     e.preventDefault();
     setGuardando(true);
-    setGuardadoOk(false);
-    setErrorInstructor("");
+    setErrorGuardar("");
     try {
       const resp = await registrarDecisionInstructor(
-        sesion_id,
+        sesionId,
         {
           decision_instructor: decision,
           observacion_instructor: observacion,
@@ -100,29 +99,67 @@ export default function VerdictReport({ resultado, onReiniciar }) {
       setDecisionActual(resp.decision_instructor || decision);
       setGuardadoOk(true);
     } catch (err) {
-      setErrorInstructor(err.message || "No autorizado para registrar dictamen.");
-      if (err.message?.toLowerCase().includes("denegado")) {
-        sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
-        setInstructorKey("");
-        setEsInstructor(false);
-      }
+      setErrorGuardar(err.message || "No se pudo registrar el dictamen.");
     } finally {
       setGuardando(false);
     }
   }
+
+  function copiarEnlaceReporte() {
+    navigator.clipboard.writeText(construirEnlaceDefensa(sesionId));
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2500);
+  }
+
+  const enlacePublico = construirEnlaceDefensa(sesionId);
+  const etiquetaOficial = ETIQUETAS_DICTAMEN[decisionActual] || decisionActual;
+  const mensajeNotificacion =
+    `Hola ${resultado.estudiante_nombre}, tu Defensa Técnica Relámpago (${resultado.lenguaje}) ya fue calificada.\n` +
+    `• Dictamen oficial: ${etiquetaOficial}\n` +
+    `• Índice de autoría: ${diag.indice_autoria}%\n` +
+    (observacion ? `• Observación del instructor: ${observacion}\n` : "") +
+    `Consulta tu acta completa aquí: ${enlacePublico}`;
 
   return (
     <div className="cards-stack">
       <div className="panel">
         <div className="panel-header">
           <span className="panel-title">
-            Informe de Auditoría Técnica — {estudiante_nombre}
+            Informe de Auditoría Técnica — {resultado.estudiante_nombre}
           </span>
-          <button type="button" className="btn btn-secondary" onClick={onReiniciar}>
-            <RotateCcw size={15} />
-            Nueva evaluación
-          </button>
+          {onVolver && (
+            <button type="button" className="btn btn-secondary" onClick={onVolver}>
+              <ArrowLeft size={15} />
+              {modoInstructor ? "Volver a la tabla" : "Salir"}
+            </button>
+          )}
         </div>
+
+        {/* Banner de Dictamen Oficial visible cuando ya fue calificada */}
+        {decisionActual !== "PENDIENTE" && (
+          <div
+            className="audit-item"
+            style={{
+              marginBottom: "1rem",
+              borderColor:
+                decisionActual === "APROBADO"
+                  ? "var(--status-ok)"
+                  : decisionActual === "REFUERZO_ASIGNADO"
+                  ? "#fbbf24"
+                  : "#f87171",
+            }}
+          >
+            <div className="audit-item-header">
+              <span>Dictamen Oficial del Instructor</span>
+              <strong>{etiquetaOficial}</strong>
+            </div>
+            {observacion && (
+              <p style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+                Observación: {observacion}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="verdict-hero">
           <div className="score-card">
@@ -142,7 +179,7 @@ export default function VerdictReport({ resultado, onReiniciar }) {
               </span>
               <span className="telemetry-tag">
                 Tiempos por pregunta:{" "}
-                <strong>{telemetria.tiempos_segundos.map((t) => `${t}s`).join(" / ")}</strong>
+                <strong>{(telemetria.tiempos_segundos || []).map((t) => `${t}s`).join(" / ")}</strong>
               </span>
             </div>
           </div>
@@ -202,73 +239,14 @@ export default function VerdictReport({ resultado, onReiniciar }) {
             </div>
           </div>
 
-          {!esInstructor ? (
-            <form className="panel" onSubmit={handleDesbloquearInstructor}>
-              <div className="panel-header">
-                <span className="panel-title">
-                  <Lock size={17} />
-                  Validación Final del Instructor (Solo Administrador)
-                </span>
-              </div>
-
-              <div className="audit-item" style={{ marginBottom: "1rem" }}>
-                <div className="audit-item-header">
-                  <span>Estado en plataforma</span>
-                  <strong>{decisionActual}</strong>
-                </div>
-                <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-                  Esta sección está restringida al rol de instructor. Tu evidencia ya fue registrada
-                  y queda pendiente de dictamen oficial.
-                </p>
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="clave-instructor">
-                  Clave de acceso del instructor
-                </label>
-                <input
-                  id="clave-instructor"
-                  className="input-control"
-                  type="password"
-                  placeholder="Ingresa la clave de administrador para calificar"
-                  value={claveInput}
-                  onChange={(e) => {
-                    setClaveInput(e.target.value);
-                    setErrorInstructor("");
-                  }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="btn btn-secondary"
-                disabled={verificandoClave || !claveInput.trim()}
-              >
-                <Unlock size={15} />
-                {verificandoClave ? "Verificando..." : "Desbloquear panel del instructor"}
-              </button>
-
-              {errorInstructor && (
-                <p style={{ color: "#f87171", fontSize: "0.85rem", marginTop: "0.65rem" }}>
-                  {errorInstructor}
-                </p>
-              )}
-            </form>
-          ) : (
+          {/* Panel de calificación y envío habilitado ÚNICAMENTE en modoInstructor */}
+          {modoInstructor && (
             <form className="panel" onSubmit={handleGuardarDecision}>
               <div className="panel-header">
                 <span className="panel-title">
                   <UserCheck size={17} />
-                  Validación Final del Instructor (Control Humano)
+                  Calificación Oficial del Instructor (Control Humano)
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleBloquearInstructor}
-                >
-                  <Lock size={14} />
-                  Bloquear
-                </button>
               </div>
 
               <div className="field-group">
@@ -292,7 +270,7 @@ export default function VerdictReport({ resultado, onReiniciar }) {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="obs-instructor">
-                  Observación para el historial del estudiante (opcional)
+                  Observación para el estudiante (opcional)
                 </label>
                 <input
                   id="obs-instructor"
@@ -300,24 +278,75 @@ export default function VerdictReport({ resultado, onReiniciar }) {
                   type="text"
                   placeholder="Ej. Dominio sólido en manejo de transacciones y seguridad."
                   value={observacion}
-                  onChange={(e) => setObservacion(e.target.value)}
+                  onChange={(e) => {
+                    setObservacion(e.target.value);
+                    setGuardadoOk(false);
+                  }}
                 />
               </div>
 
+              {errorGuardar && <div className="error-banner">{errorGuardar}</div>}
+
               <button type="submit" className="btn btn-primary" disabled={guardando}>
-                {guardando ? "Guardando..." : "Confirmar dictamen del instructor"}
+                {guardando
+                  ? "Guardando y liberando resultado..."
+                  : "Confirmar calificación y liberar al estudiante"}
               </button>
 
-              {errorInstructor && (
-                <p style={{ color: "#f87171", fontSize: "0.85rem", marginTop: "0.65rem" }}>
-                  {errorInstructor}
-                </p>
-              )}
-
               {guardadoOk && (
-                <p style={{ color: "var(--status-ok)", fontSize: "0.85rem", marginTop: "0.65rem" }}>
-                  Dictamen registrado en la base de datos correctamente.
-                </p>
+                <div
+                  className="audit-item"
+                  style={{
+                    marginTop: "1rem",
+                    borderColor: "var(--status-ok)",
+                    background: "rgba(16, 185, 129, 0.08)",
+                  }}
+                >
+                  <p
+                    style={{
+                      color: "var(--status-ok)",
+                      fontSize: "0.86rem",
+                      fontWeight: 600,
+                      marginBottom: "0.65rem",
+                    }}
+                  >
+                    Dictamen guardado. El estudiante ya puede consultar su resultado en su enlace o
+                    puedes enviárselo directamente:
+                  </p>
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <a
+                      className="btn btn-primary"
+                      href={construirUrlWhatsApp(
+                        resultado.contacto_estudiante,
+                        mensajeNotificacion
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <MessageCircle size={15} />
+                      Enviar resultado por WhatsApp
+                    </a>
+                    <a
+                      className="btn btn-secondary"
+                      href={construirUrlCorreo(
+                        resultado.contacto_estudiante,
+                        `Resultado Defensa Técnica: ${etiquetaOficial}`,
+                        mensajeNotificacion
+                      )}
+                    >
+                      <Mail size={15} />
+                      Enviar por Correo
+                    </a>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={copiarEnlaceReporte}
+                    >
+                      {copiado ? <Check size={14} /> : <Copy size={14} />}
+                      {copiado ? "Enlace copiado" : "Copiar enlace"}
+                    </button>
+                  </div>
+                </div>
               )}
             </form>
           )}

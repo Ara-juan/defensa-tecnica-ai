@@ -4,10 +4,28 @@ import CodeViewer from "./CodeViewer";
 
 const SEGUNDOS_POR_PREGUNTA = 60;
 
+const RESPUESTAS_DEMO_POR_FIRMA = [
+  {
+    firma: "correo_normalizado = payload.correo.strip().lower()",
+    respuestas: [
+      "Normalizamos el correo con strip y lower antes de consultar o guardar para evitar duplicados por mayúsculas o espacios accidentales, y hasheamos la contraseña con bcrypt antes de instanciar el modelo para nunca almacenar texto plano en memoria ni en base de datos.",
+      "El bloque try/except captura IntegrityError cuando la restricción UNIQUE del correo falla en PostgreSQL; llamamos a db.rollback() para limpiar la transacción fallida en la sesión de SQLAlchemy antes de lanzar el HTTP 409.",
+      "Devolvemos únicamente id y correo en lugar del objeto nuevo_usuario completo para no exponer el campo password_hash ni metadatos internos en la respuesta JSON de la API.",
+    ],
+  },
+  {
+    firma: "const controller = new AbortController()",
+    respuestas: [
+      "Pues porque así funciona React para pedir datos de una API cuando cambian las variables.",
+      "El setTimeout espera un rato y luego hace el fetch normal.",
+      "El return limpia el componente cuando se cierra.",
+    ],
+  },
+];
+
 export default function DefenseRoom({
   sesion,
   codigoFuente,
-  casoDemo,
   onFinalizarDefensa,
   evaluando,
   error,
@@ -23,6 +41,10 @@ export default function DefenseRoom({
 
   const preguntas = sesion.preguntas || [];
   const preguntaActiva = preguntas[indiceActual];
+
+  const demoDetectada = RESPUESTAS_DEMO_POR_FIRMA.find((d) =>
+    (codigoFuente || "").includes(d.firma)
+  );
 
   // Detector real de abandono de pestaña
   useEffect(() => {
@@ -86,8 +108,8 @@ export default function DefenseRoom({
   }
 
   function autocompletarRespuestaDemo() {
-    if (casoDemo?.respuestas_demo?.[indiceActual]) {
-      setRespuestaActual(casoDemo.respuestas_demo[indiceActual]);
+    if (demoDetectada?.respuestas?.[indiceActual]) {
+      setRespuestaActual(demoDetectada.respuestas[indiceActual]);
     }
   }
 
@@ -154,7 +176,7 @@ export default function DefenseRoom({
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-            {casoDemo ? (
+            {demoDetectada ? (
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -179,10 +201,10 @@ export default function DefenseRoom({
             >
               <Send size={15} />
               {evaluando
-                ? "Agente 2 auditando coherencia..."
+                ? "Enviando sustentación al instructor..."
                 : indiceActual + 1 < preguntas.length
                 ? "Confirmar y siguiente pregunta"
-                : "Finalizar y generar veredicto"}
+                : "Finalizar y enviar al instructor"}
             </button>
           </div>
         </div>

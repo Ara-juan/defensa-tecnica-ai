@@ -18,18 +18,23 @@ def get_supabase() -> Client | None:
 
 
 def crear_sesion_defensa(payload: dict) -> dict:
+    datos = {
+        "estado": "ASIGNADA",
+        "contacto_estudiante": "",
+        "decision_instructor": "PENDIENTE",
+        "observacion_instructor": "",
+        **payload,
+    }
     db = get_supabase()
     if db is not None:
-        res = db.table("evaluaciones_defensa").insert(payload).execute()
+        res = db.table("evaluaciones_defensa").insert(datos).execute()
         return res.data[0]
 
     sesion_id = str(uuid4())
     registro = {
         "id": sesion_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "decision_instructor": "PENDIENTE",
-        "observacion_instructor": "",
-        **payload,
+        **datos,
     }
     _MEMORIA_FALLBACK[sesion_id] = registro
     return registro
@@ -61,12 +66,15 @@ def actualizar_sesion_defensa(sesion_id: str, cambios: dict) -> dict | None:
     return _MEMORIA_FALLBACK[sesion_id]
 
 
-def listar_ultimas_sesiones(limite: int = 15) -> list[dict]:
+def listar_ultimas_sesiones(limite: int = 30) -> list[dict]:
     db = get_supabase()
     if db is not None:
         res = (
             db.table("evaluaciones_defensa")
-            .select("id, created_at, estudiante_nombre, lenguaje, diagnostico_ia, decision_instructor")
+            .select(
+                "id, created_at, estudiante_nombre, contacto_estudiante, lenguaje, "
+                "estado, diagnostico_ia, decision_instructor, observacion_instructor"
+            )
             .order("created_at", desc=True)
             .limit(limite)
             .execute()

@@ -25,23 +25,37 @@ async function request(path, options = {}) {
   return response.json();
 }
 
-export function iniciarDefensa(payload) {
-  return request("/api/defensa/iniciar", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export function evaluarDefensa(sesionId, payload) {
-  return request(`/api/defensa/${sesionId}/evaluar`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 export function verificarClaveInstructor(instructorKey) {
   return request("/api/instructor/verificar", {
     method: "POST",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
+  });
+}
+
+export function iniciarDefensa(payload, instructorKey) {
+  return request("/api/defensa/iniciar", {
+    method: "POST",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listarSesionesInstructor(instructorKey) {
+  return request("/api/instructor/sesiones", {
+    method: "GET",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
+  });
+}
+
+export function obtenerDetalleSesionInstructor(sesionId, instructorKey) {
+  return request(`/api/instructor/sesiones/${sesionId}`, {
+    method: "GET",
     headers: {
       "X-Instructor-Key": instructorKey,
     },
@@ -54,6 +68,19 @@ export function registrarDecisionInstructor(sesionId, payload, instructorKey) {
     headers: {
       "X-Instructor-Key": instructorKey,
     },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function obtenerSesionPublica(sesionId) {
+  return request(`/api/defensa/${sesionId}`, {
+    method: "GET",
+  });
+}
+
+export function evaluarDefensa(sesionId, payload) {
+  return request(`/api/defensa/${sesionId}/evaluar`, {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }

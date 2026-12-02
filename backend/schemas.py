@@ -46,6 +46,7 @@ class EvaluadorLLMOutput(BaseModel):
 
 class IniciarDefensaRequest(BaseModel):
     estudiante_nombre: str = Field(min_length=2, max_length=120)
+    contacto_estudiante: str = Field(default="", max_length=150)
     lenguaje: str = Field(min_length=1, max_length=40)
     codigo_fuente: str = Field(min_length=20, max_length=15000)
 
@@ -61,7 +62,9 @@ class PreguntaPublica(BaseModel):
 class IniciarDefensaResponse(BaseModel):
     sesion_id: str
     estudiante_nombre: str
+    contacto_estudiante: str
     lenguaje: str
+    estado: str
     resumen_arquitectura: str
     nivel_complejidad: str
     preguntas: list[PreguntaPublica]
@@ -86,9 +89,23 @@ class EvaluarDefensaRequest(BaseModel):
 class EvaluarDefensaResponse(BaseModel):
     sesion_id: str
     estudiante_nombre: str
-    diagnostico_ia: EvaluadorLLMOutput
-    telemetria: TelemetriaData
-    decision_instructor: str
+    estado: str
+    mensaje: str
+
+
+class SesionPublicaResponse(BaseModel):
+    sesion_id: str
+    estudiante_nombre: str
+    lenguaje: str
+    estado: str
+    codigo_fuente: str | None = None
+    resumen_arquitectura: str | None = None
+    nivel_complejidad: str | None = None
+    preguntas: list[PreguntaPublica] = Field(default_factory=list)
+    diagnostico_ia: EvaluadorLLMOutput | None = None
+    telemetria: TelemetriaData | None = None
+    decision_instructor: str = "PENDIENTE"
+    observacion_instructor: str = ""
 
 
 class DecisionInstructorRequest(BaseModel):
