@@ -1,10 +1,25 @@
 import { useState } from "react";
-import { CheckCircle2, AlertTriangle, XCircle, RotateCcw, UserCheck } from "lucide-react";
-import { registrarDecisionInstructor } from "../services/api";
+import { CheckCircle2, AlertTriangle, XCircle, RotateCcw, UserCheck, Lock, Unlock } from "lucide-react";
+import { registrarDecisionInstructor, verificarClaveInstructor } from "../services/api";
+
+const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_key";
 
 export default function VerdictReport({ resultado, onReiniciar }) {
   const { diagnostico_ia: diag, telemetria, sesion_id, estudiante_nombre } = resultado;
 
+  const [instructorKey, setInstructorKey] = useState(
+    () => sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR) || ""
+  );
+  const [esInstructor, setEsInstructor] = useState(
+    () => Boolean(sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR))
+  );
+  const [claveInput, setClaveInput] = useState("");
+  const [verificandoClave, setVerificandoClave] = useState(false);
+  const [errorInstructor, setErrorInstructor] = useState("");
+
+  const [decisionActual, setDecisionActual] = useState(
+    resultado.decision_instructor || "PENDIENTE"
+  );
   const [decision, setDecision] = useState(
     resultado.decision_instructor !== "PENDIENTE"
       ? resultado.decision_instructor
@@ -40,16 +55,57 @@ export default function VerdictReport({ resultado, onReiniciar }) {
     );
   }
 
+  async function handleDesbloquearInstructor(e) {
+    e.preventDefault();
+    const claveLimpia = claveInput.trim();
+    if (!claveLimpia) return;
+
+    setVerificandoClave(true);
+    setErrorInstructor("");
+    try {
+      await verificarClaveInstructor(claveLimpia);
+      sessionStorage.setItem(STORAGE_KEY_INSTRUCTOR, claveLimpia);
+      setInstructorKey(claveLimpia);
+      setEsInstructor(true);
+      setClaveInput("");
+    } catch (err) {
+      setErrorInstructor(err.message || "Clave de instructor inválida.");
+    } finally {
+      setVerificandoClave(false);
+    }
+  }
+
+  function handleBloquearInstructor() {
+    sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+    setInstructorKey("");
+    setEsInstructor(false);
+    setGuardadoOk(false);
+    setErrorInstructor("");
+  }
+
   async function handleGuardarDecision(e) {
     e.preventDefault();
     setGuardando(true);
     setGuardadoOk(false);
+    setErrorInstructor("");
     try {
-      await registrarDecisionInstructor(sesion_id, {
-        decision_instructor: decision,
-        observacion_instructor: observacion,
-      });
+      const resp = await registrarDecisionInstructor(
+        sesion_id,
+        {
+          decision_instructor: decision,
+          observacion_instructor: observacion,
+        },
+        instructorKey
+      );
+      setDecisionActual(resp.decision_instructor || decision);
       setGuardadoOk(true);
+    } catch (err) {
+      setErrorInstructor(err.message || "No autorizado para registrar dictamen.");
+      if (err.message?.toLowerCase().includes("denegado")) {
+        sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+        setInstructorKey("");
+        setEsInstructor(false);
+      }
     } finally {
       setGuardando(false);
     }
@@ -146,57 +202,125 @@ export default function VerdictReport({ resultado, onReiniciar }) {
             </div>
           </div>
 
-          <form className="panel" onSubmit={handleGuardarDecision}>
-            <div className="panel-header">
-              <span className="panel-title">
-                <UserCheck size={17} />
-                Validación Final del Instructor (Control Humano)
-              </span>
-            </div>
+          {!esInstructor ? (
+            <form className="panel" onSubmit={handleDesbloquearInstructor}>
+              <div className="panel-header">
+                <span className="panel-title">
+                  <Lock size={17} />
+                  Validación Final del Instructor (Solo Administrador)
+                </span>
+              </div>
 
-            <div className="field-group">
-              <label className="field-label" htmlFor="decision-final">
-                Dictamen oficial en plataforma
-              </label>
-              <select
-                id="decision-final"
-                className="select-control"
-                value={decision}
-                onChange={(e) => {
-                  setDecision(e.target.value);
-                  setGuardadoOk(false);
-                }}
+              <div className="audit-item" style={{ marginBottom: "1rem" }}>
+                <div className="audit-item-header">
+                  <span>Estado en plataforma</span>
+                  <strong>{decisionActual}</strong>
+                </div>
+                <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+                  Esta sección está restringida al rol de instructor. Tu evidencia ya fue registrada
+                  y queda pendiente de dictamen oficial.
+                </p>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="clave-instructor">
+                  Clave de acceso del instructor
+                </label>
+                <input
+                  id="clave-instructor"
+                  className="input-control"
+                  type="password"
+                  placeholder="Ingresa la clave de administrador para calificar"
+                  value={claveInput}
+                  onChange={(e) => {
+                    setClaveInput(e.target.value);
+                    setErrorInstructor("");
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={verificandoClave || !claveInput.trim()}
               >
-                <option value="APROBADO">Aprobar evidencia</option>
-                <option value="REFUERZO_ASIGNADO">Asignar cápsula de refuerzo</option>
-                <option value="SUSTENTACION_REQUERIDA">Citar a sustentación oral</option>
-              </select>
-            </div>
+                <Unlock size={15} />
+                {verificandoClave ? "Verificando..." : "Desbloquear panel del instructor"}
+              </button>
 
-            <div className="field-group">
-              <label className="field-label" htmlFor="obs-instructor">
-                Observación para el historial del estudiante (opcional)
-              </label>
-              <input
-                id="obs-instructor"
-                className="input-control"
-                type="text"
-                placeholder="Ej. Dominio sólido en manejo de transacciones y seguridad."
-                value={observacion}
-                onChange={(e) => setObservacion(e.target.value)}
-              />
-            </div>
+              {errorInstructor && (
+                <p style={{ color: "#f87171", fontSize: "0.85rem", marginTop: "0.65rem" }}>
+                  {errorInstructor}
+                </p>
+              )}
+            </form>
+          ) : (
+            <form className="panel" onSubmit={handleGuardarDecision}>
+              <div className="panel-header">
+                <span className="panel-title">
+                  <UserCheck size={17} />
+                  Validación Final del Instructor (Control Humano)
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleBloquearInstructor}
+                >
+                  <Lock size={14} />
+                  Bloquear
+                </button>
+              </div>
 
-            <button type="submit" className="btn btn-primary" disabled={guardando}>
-              {guardando ? "Guardando..." : "Confirmar dictamen del instructor"}
-            </button>
+              <div className="field-group">
+                <label className="field-label" htmlFor="decision-final">
+                  Dictamen oficial en plataforma
+                </label>
+                <select
+                  id="decision-final"
+                  className="select-control"
+                  value={decision}
+                  onChange={(e) => {
+                    setDecision(e.target.value);
+                    setGuardadoOk(false);
+                  }}
+                >
+                  <option value="APROBADO">Aprobar evidencia</option>
+                  <option value="REFUERZO_ASIGNADO">Asignar cápsula de refuerzo</option>
+                  <option value="SUSTENTACION_REQUERIDA">Citar a sustentación oral</option>
+                </select>
+              </div>
 
-            {guardadoOk && (
-              <p style={{ color: "var(--status-ok)", fontSize: "0.85rem", marginTop: "0.65rem" }}>
-                Dictamen registrado en la base de datos correctamente.
-              </p>
-            )}
-          </form>
+              <div className="field-group">
+                <label className="field-label" htmlFor="obs-instructor">
+                  Observación para el historial del estudiante (opcional)
+                </label>
+                <input
+                  id="obs-instructor"
+                  className="input-control"
+                  type="text"
+                  placeholder="Ej. Dominio sólido en manejo de transacciones y seguridad."
+                  value={observacion}
+                  onChange={(e) => setObservacion(e.target.value)}
+                />
+              </div>
+
+              <button type="submit" className="btn btn-primary" disabled={guardando}>
+                {guardando ? "Guardando..." : "Confirmar dictamen del instructor"}
+              </button>
+
+              {errorInstructor && (
+                <p style={{ color: "#f87171", fontSize: "0.85rem", marginTop: "0.65rem" }}>
+                  {errorInstructor}
+                </p>
+              )}
+
+              {guardadoOk && (
+                <p style={{ color: "var(--status-ok)", fontSize: "0.85rem", marginTop: "0.65rem" }}>
+                  Dictamen registrado en la base de datos correctamente.
+                </p>
+              )}
+            </form>
+          )}
         </div>
       </div>
     </div>

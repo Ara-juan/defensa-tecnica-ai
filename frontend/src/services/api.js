@@ -1,12 +1,14 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 async function request(path, options = {}) {
+  const { headers: customHeaders, ...restOptions } = options;
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...restOptions,
     headers: {
       "Content-Type": "application/json",
-      ...(options.headers || {}),
+      ...(customHeaders || {}),
     },
-    ...options,
   });
 
   if (!response.ok) {
@@ -37,9 +39,21 @@ export function evaluarDefensa(sesionId, payload) {
   });
 }
 
-export function registrarDecisionInstructor(sesionId, payload) {
+export function verificarClaveInstructor(instructorKey) {
+  return request("/api/instructor/verificar", {
+    method: "POST",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
+  });
+}
+
+export function registrarDecisionInstructor(sesionId, payload, instructorKey) {
   return request(`/api/defensa/${sesionId}/decision`, {
     method: "PATCH",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
     body: JSON.stringify(payload),
   });
 }

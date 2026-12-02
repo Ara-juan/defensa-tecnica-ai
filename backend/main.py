@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException
+import hmac
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 from schemas import (
@@ -35,6 +36,20 @@ app.add_middleware(
 )
 
 
+def _validar_credencial_instructor(x_instructor_key: str | None) -> None:
+    clave_esperada = settings.instructor_access_key.strip()
+    if not clave_esperada:
+        raise HTTPException(
+            status_code=500,
+            detail="Clave de administrador no configurada en el servidor.",
+        )
+    if not x_instructor_key or not hmac.compare_digest(x_instructor_key.strip(), clave_esperada):
+        raise HTTPException(
+            status_code=401,
+            detail="Acceso denegado: clave de instructor inválida.",
+        )
+
+
 @app.get("/health")
 def health_check():
     return {
@@ -42,6 +57,12 @@ def health_check():
         "gemini_configurado": bool(settings.gemini_api_key),
         "persistencia": "supabase" if get_supabase() is not None else "memoria_local",
     }
+
+
+@app.post("/api/instructor/verificar")
+def verificar_instructor(x_instructor_key: str | None = Header(default=None)):
+    _validar_credencial_instructor(x_instructor_key)
+    return {"autorizado": True}
 
 
 @app.post("/api/defensa/iniciar", response_model=IniciarDefensaResponse)
@@ -123,7 +144,13 @@ def evaluar_defensa(sesion_id: str, data: EvaluarDefensaRequest):
 
 
 @app.patch("/api/defensa/{sesion_id}/decision")
-def registrar_decision_instructor(sesion_id: str, data: DecisionInstructorRequest):
+def registrar_decision_instructor(
+    sesion_id: str,
+    data: DecisionInstructorRequest,
+    x_instructor_key: str | None = Header(default=None),
+):
+    _validar_credencial_instructor(x_instructor_key)
+
     sesion = actualizar_sesion_defensa(
         sesion_id,
         {
