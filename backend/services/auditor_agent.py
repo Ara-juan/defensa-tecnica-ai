@@ -1,3 +1,4 @@
+import time
 from google import genai
 from google.genai import types
 from config import settings
@@ -15,10 +16,23 @@ Reglas estrictas:
 5. Define `criterio_autoria_real` (qué concepto o causalidad debe mencionar el autor) y `senales_copia_ciega` (cómo respondería alguien que solo copió y pegó de una IA sin entender).
 """
 
+MODELO_RESPALDO = "gemini-3.5-flash-lite"
+
 
 def _numerar_lineas(codigo: str) -> str:
     lineas = codigo.splitlines()
     return "\n".join(f"{idx + 1}: {linea}" for idx, linea in enumerate(lineas))
+
+
+def _es_error_recuperable(exc: Exception) -> bool:
+    codigo = getattr(exc, "code", None)
+    if codigo in {404, 429, 500, 503}:
+        return True
+    detalle = str(exc).upper()
+    return any(
+        token in detalle
+        for token in ("503", "429", "404", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "HIGH DEMAND")
+    )
 
 
 def generar_auditoria_codigo(lenguaje: str, codigo_fuente: str) -> AuditorLLMOutput:
@@ -33,18 +47,35 @@ def generar_auditoria_codigo(lenguaje: str, codigo_fuente: str) -> AuditorLLMOut
         f"Código fuente numerado:\n```{lenguaje.lower()}\n{codigo_numerado}\n```"
     )
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT_AUDITOR,
-            response_mime_type="application/json",
-            response_schema=AuditorLLMOutput,
-            temperature=0.2,
-        ),
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT_AUDITOR,
+        response_mime_type="application/json",
+        response_schema=AuditorLLMOutput,
+        temperature=0.2,
     )
 
-    if response.parsed is not None:
-        return response.parsed
+    intentos = [settings.gemini_model]
+    if MODELO_RESPALDO not in intentos:
+        intentos.append(MODELO_RESPALDO)
+    intentos.append(MODELO_RESPALDO)
 
-    return AuditorLLMOutput.model_validate_json(response.text)
+    ultimo_error: Exception | None = None
+
+    for idx, modelo in enumerate(intentos):
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=prompt,
+                config=config,
+            )
+            if response.parsed is not None:
+                return response.parsed
+            return AuditorLLMOutput.model_validate_json(response.text)
+        except Exception as exc:
+            ultimo_error = exc
+            if not _es_error_recuperable(exc) or idx == len(intentos) - 1:
+                raise
+            print(f"[Auditor] Modelo {modelo} no disponible ({exc}). Reintentando con respaldo...")
+            time.sleep(0.8 if idx == 0 else 1.5)
+
+    raise ultimo_error  # type: ignore[misc]

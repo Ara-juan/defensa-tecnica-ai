@@ -1,4 +1,5 @@
 import json
+import time
 from google import genai
 from google.genai import types
 from config import settings
@@ -18,10 +19,23 @@ Criterios de calificación:
 3. Si la respuesta solo parafrasea el nombre de las variables o da definiciones genéricas sin conectar con el flujo real del código, califica bajo (0-45) y marca coherencia "Nula" o "Parcial".
 4. Evalúa la telemetría con criterio humano: 1 cambio de pestaña accidental no invalida una buena explicación técnica, pero múltiples cambios de pestaña + pegado de texto + respuestas genéricas sí constituyen alerta de integridad.
 5. Recomendación de acción:
-   - `APROBAR_EVIDENCIA`: índice >= 75 y coherencia alta en al menos 2 preguntas.
-   - `CAPSULA_REFUERZO`: índice entre 45 y 74 (entiende la base pero tiene vacíos puntuales).
-   - `SUSTENTACION_ORAL`: índice < 45 o incoherencia crítica entre el código avanzado y respuestas superficiales.
+  - `APROBAR_EVIDENCIA`: índice >= 75 y coherencia alta en al menos 2 preguntas.
+  - `CAPSULA_REFUERZO`: índice entre 45 y 74 (entiende la base pero tiene vacíos puntuales).
+  - `SUSTENTACION_ORAL`: índice < 45 o incoherencia crítica entre el código avanzado y respuestas superficiales.
 """
+
+MODELO_RESPALDO = "gemini-3.5-flash-lite"
+
+
+def _es_error_recuperable(exc: Exception) -> bool:
+    codigo = getattr(exc, "code", None)
+    if codigo in {404, 429, 500, 503}:
+        return True
+    detalle = str(exc).upper()
+    return any(
+        token in detalle
+        for token in ("503", "429", "404", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "HIGH DEMAND")
+    )
 
 
 def evaluar_respuestas_defensa(
@@ -58,18 +72,35 @@ def evaluar_respuestas_defensa(
         f"{json.dumps(telemetria.model_dump(), ensure_ascii=False)}"
     )
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT_EVALUADOR,
-            response_mime_type="application/json",
-            response_schema=EvaluadorLLMOutput,
-            temperature=0.1,
-        ),
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT_EVALUADOR,
+        response_mime_type="application/json",
+        response_schema=EvaluadorLLMOutput,
+        temperature=0.1,
     )
 
-    if response.parsed is not None:
-        return response.parsed
+    intentos = [settings.gemini_model]
+    if MODELO_RESPALDO not in intentos:
+        intentos.append(MODELO_RESPALDO)
+    intentos.append(MODELO_RESPALDO)
 
-    return EvaluadorLLMOutput.model_validate_json(response.text)
+    ultimo_error: Exception | None = None
+
+    for idx, modelo in enumerate(intentos):
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=prompt,
+                config=config,
+            )
+            if response.parsed is not None:
+                return response.parsed
+            return EvaluadorLLMOutput.model_validate_json(response.text)
+        except Exception as exc:
+            ultimo_error = exc
+            if not _es_error_recuperable(exc) or idx == len(intentos) - 1:
+                raise
+            print(f"[Evaluador] Modelo {modelo} no disponible ({exc}). Reintentando con respaldo...")
+            time.sleep(0.8 if idx == 0 else 1.5)
+
+    raise ultimo_error  # type: ignore[misc]
