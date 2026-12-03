@@ -1,11 +1,22 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, ClipboardList, Code2, Hourglass, RefreshCw } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Code2,
+  Hourglass,
+  Moon,
+  RefreshCw,
+  Sun,
+} from "lucide-react";
 import DefenseRoom from "./components/DefenseRoom";
 import InstructorDashboard from "./components/InstructorDashboard";
 import VerdictReport from "./components/VerdictReport";
 import { evaluarDefensa, obtenerSesionPublica } from "./services/api";
 
 export default function App() {
+  // Tema visual: "dark" | "light"
+  const [tema, setTema] = useState(() => localStorage.getItem("dt_theme") || "dark");
+
   // Rol activo en interfaz: "estudiante" | "instructor"
   const [modoRol, setModoRol] = useState("estudiante");
 
@@ -21,6 +32,11 @@ export default function App() {
   const [claveInstructorActiva, setClaveInstructorActiva] = useState("");
 
   useEffect(() => {
+    document.documentElement.setAttribute("data-theme", tema);
+    localStorage.setItem("dt_theme", tema);
+  }, [tema]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const defensaId = params.get("defensa");
     if (defensaId) {
@@ -29,6 +45,10 @@ export default function App() {
       cargarSesionEstudiante(defensaId);
     }
   }, []);
+
+  function alternarTema() {
+    setTema((prev) => (prev === "dark" ? "light" : "dark"));
+  }
 
   async function cargarSesionEstudiante(idLimpio) {
     const id = (idLimpio || codigoSesionInput).trim();
@@ -84,43 +104,80 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">DT</div>
-          <div>
-            <div className="brand-title">Defensa Técnica Relámpago</div>
-            <div className="brand-subtitle">
-              Auditoría de autoría de código y sustentación adaptativa con IA
+        <div className="topbar-inner">
+          <div className="brand-group">
+            <div className="brand-mark" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 32 32" fill="none">
+                <path
+                  d="M11.5 11L6.5 16L11.5 21"
+                  stroke="#FAFAFA"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M20.5 11L25.5 16L20.5 21"
+                  stroke="#FAFAFA"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M17.5 8.5L13.5 16.5H18L14.5 23.5"
+                  stroke="#10B981"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div>
+              <h1 className="brand-title">Defensa Técnica Relámpago</h1>
+              <p className="brand-subtitle">
+                Evaluación de autoría de código y sustentación técnica cronometrada
+              </p>
             </div>
           </div>
+
+          <nav
+            aria-label="Selector de rol y tema"
+            style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}
+          >
+            <button
+              type="button"
+              className={`btn ${modoRol === "estudiante" ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => {
+                setModoRol("estudiante");
+                setDetalleInstructor(null);
+              }}
+            >
+              <Code2 size={15} />
+              Portal Estudiante
+            </button>
+
+            <button
+              type="button"
+              className={`btn ${modoRol === "instructor" ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => {
+                setModoRol("instructor");
+                setDetalleInstructor(null);
+              }}
+            >
+              <ClipboardList size={15} />
+              Consola Instructor
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={alternarTema}
+              title={tema === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
+            >
+              {tema === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+              {tema === "dark" ? "Tema claro" : "Tema oscuro"}
+            </button>
+          </nav>
         </div>
-
-        <nav className="stepper" aria-label="Selector de rol">
-          <button
-            type="button"
-            className={`step-pill ${modoRol === "estudiante" ? "active" : ""}`}
-            style={{ cursor: "pointer", border: "none" }}
-            onClick={() => {
-              setModoRol("estudiante");
-              setDetalleInstructor(null);
-            }}
-          >
-            <Code2 size={14} style={{ marginRight: "0.35rem", verticalAlign: "middle" }} />
-            Portal Estudiante
-          </button>
-
-          <button
-            type="button"
-            className={`step-pill ${modoRol === "instructor" ? "active" : ""}`}
-            style={{ cursor: "pointer", border: "none" }}
-            onClick={() => {
-              setModoRol("instructor");
-              setDetalleInstructor(null);
-            }}
-          >
-            <ClipboardList size={14} style={{ marginRight: "0.35rem", verticalAlign: "middle" }} />
-            Consola Instructor
-          </button>
-        </nav>
       </header>
 
       <main className="main-container">
