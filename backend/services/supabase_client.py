@@ -1,10 +1,18 @@
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 from supabase import Client, create_client
 from config import settings
 
 _supabase_client: Client | None = None
 _MEMORIA_FALLBACK: dict[str, dict] = {}
+
+
+def _es_uuid_valido(valor: str) -> bool:
+    try:
+        UUID(str(valor).strip())
+        return True
+    except ValueError:
+        return False
 
 
 def get_supabase() -> Client | None:
@@ -41,21 +49,27 @@ def crear_sesion_defensa(payload: dict) -> dict:
 
 
 def obtener_sesion_defensa(sesion_id: str) -> dict | None:
+    if not _es_uuid_valido(sesion_id):
+        return None
+
     db = get_supabase()
     if db is not None:
-        res = db.table("evaluaciones_defensa").select("*").eq("id", sesion_id).execute()
+        res = db.table("evaluaciones_defensa").select("*").eq("id", sesion_id.strip()).execute()
         return res.data[0] if res.data else None
 
-    return _MEMORIA_FALLBACK.get(sesion_id)
+    return _MEMORIA_FALLBACK.get(sesion_id.strip())
 
 
 def actualizar_sesion_defensa(sesion_id: str, cambios: dict) -> dict | None:
+    if not _es_uuid_valido(sesion_id):
+        return None
+
     db = get_supabase()
     if db is not None:
         res = (
             db.table("evaluaciones_defensa")
             .update(cambios)
-            .eq("id", sesion_id)
+            .eq("id", sesion_id.strip())
             .execute()
         )
         return res.data[0] if res.data else None
