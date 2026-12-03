@@ -22,6 +22,25 @@ import {
 
 const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_key";
 
+const GRUPOS_LENGUAJES = [
+  {
+    categoria: "Backend y Empresarial",
+    opciones: ["Python", "Java", "C# / .NET", "PHP", "Node.js / Express", "Go", "Ruby"],
+  },
+  {
+    categoria: "Desarrollo Web y Frontend",
+    opciones: ["JavaScript / React", "TypeScript", "HTML / CSS", "Vue / Angular"],
+  },
+  {
+    categoria: "Desarrollo Móvil",
+    opciones: ["Kotlin", "Swift", "Dart / Flutter"],
+  },
+  {
+    categoria: "Bases de Datos, Sistemas y DevOps",
+    opciones: ["SQL", "C / C++", "Rust", "Bash / Shell"],
+  },
+];
+
 const CASOS_DEMO = [
   {
     id: "caso-a",
@@ -143,6 +162,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   const [estudianteNombre, setEstudianteNombre] = useState("");
   const [contactoEstudiante, setContactoEstudiante] = useState("");
   const [lenguaje, setLenguaje] = useState("Python");
+  const [lenguajePersonalizado, setLenguajePersonalizado] = useState("");
   const [codigoFuente, setCodigoFuente] = useState("");
   const [creandoCaso, setCreandoCaso] = useState(false);
   const [errorCrear, setErrorCrear] = useState("");
@@ -199,6 +219,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     setEstudianteNombre(caso.estudiante_nombre);
     setContactoEstudiante(caso.contacto_estudiante);
     setLenguaje(caso.lenguaje);
+    setLenguajePersonalizado("");
     setCodigoFuente(caso.codigo_fuente);
     setErrorCrear("");
     setAsignacionCreada(null);
@@ -206,10 +227,19 @@ export default function InstructorDashboard({ onAbrirRevision }) {
 
   async function handleAsignarCaso(e) {
     e.preventDefault();
+    const lenguajeFinal =
+      lenguaje === "OTRO" ? lenguajePersonalizado.trim() : lenguaje;
+
+    if (!lenguajeFinal) {
+      setErrorCrear("Escribe el nombre del lenguaje o tecnología que deseas evaluar.");
+      return;
+    }
+
     if (codigoFuente.trim().length < 20) {
       setErrorCrear("Ingresa un fragmento de código de al menos 20 caracteres.");
       return;
     }
+
     setCreandoCaso(true);
     setErrorCrear("");
     try {
@@ -217,7 +247,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
         {
           estudiante_nombre: estudianteNombre.trim(),
           contacto_estudiante: contactoEstudiante.trim(),
-          lenguaje,
+          lenguaje: lenguajeFinal,
           codigo_fuente: codigoFuente,
         },
         instructorKey
@@ -391,7 +421,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="est-lenguaje">
-                  Lenguaje del módulo
+                  Lenguaje o stack del módulo *
                 </label>
                 <select
                   id="est-lenguaje"
@@ -399,14 +429,38 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                   value={lenguaje}
                   onChange={(e) => setLenguaje(e.target.value)}
                 >
-                  <option value="Python">Python</option>
-                  <option value="JavaScript / React">JavaScript / React</option>
-                  <option value="Java">Java</option>
-                  <option value="SQL">SQL</option>
-                  <option value="TypeScript">TypeScript</option>
-                  <option value="PHP">PHP</option>
+                  {GRUPOS_LENGUAJES.map((grupo) => (
+                    <optgroup key={grupo.categoria} label={grupo.categoria}>
+                      {grupo.opciones.map((opcion) => (
+                        <option key={opcion} value={opcion}>
+                          {opcion}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <optgroup label="Personalizado">
+                    <option value="OTRO">Otro (especificar manualmente...)</option>
+                  </optgroup>
                 </select>
               </div>
+
+              {lenguaje === "OTRO" && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="est-lenguaje-custom">
+                    Nombre del lenguaje / tecnología *
+                  </label>
+                  <input
+                    id="est-lenguaje-custom"
+                    className="input-control"
+                    type="text"
+                    required
+                    maxLength={40}
+                    placeholder="Ej. Solidity, R, MATLAB, GraphQL..."
+                    value={lenguajePersonalizado}
+                    onChange={(e) => setLenguajePersonalizado(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="field-group">
