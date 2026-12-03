@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  CheckSquare,
   ClipboardList,
   Copy,
   ExternalLink,
   Eye,
+  FileDown,
   KeyRound,
+  ListChecks,
   LogOut,
   Mail,
   MessageCircle,
@@ -23,6 +26,7 @@ import {
   obtenerDetalleSesionInstructor,
   verificarClaveInstructor,
 } from "../services/api";
+import { exportarCalificacionesPdf } from "../utils/exportarCalificacionesPdf";
 import { formatearEtiquetaDictamen } from "./VerdictReport";
 
 const STORAGE_KEY_LEGACY = "defensa_instructor_key";
@@ -172,6 +176,13 @@ export function useCatalogoFiltrado(categoriaId, busqueda) {
   },
 ];
 
+const TABS_FILTRO = [
+  { id: "TODOS", label: "Todas" },
+  { id: "ASIGNADA", label: "Asignadas" },
+  { id: "EN_REVISION", label: "Por calificar" },
+  { id: "CALIFICADA", label: "Calificadas" },
+];
+
 export function construirEnlaceDefensa(sesionId) {
   const base = `${window.location.origin}${window.location.pathname}`;
   return `${base}?defensa=${sesionId}`;
@@ -209,6 +220,10 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   const [eliminandoId, setEliminandoId] = useState("");
   const [errorTabla, setErrorTabla] = useState("");
 
+  // Selección para exportación a PDF
+  const [modoSeleccion, setModoSeleccion] = useState("UNO_A_UNO");
+  const [idsSeleccionados, setIdsSeleccionados] = useState([]);
+
   // Formulario para asignar nueva defensa
   const [mostrarFormulario, setMostrarFormulario] = useState(true);
   const [estudianteNombre, setEstudianteNombre] = useState("");
@@ -227,6 +242,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     limpiarSesionInstructor();
     setInstructorKey("");
     setSesiones([]);
+    setIdsSeleccionados([]);
     setAsignacionCreada(null);
     setErrorAuth(
       mensaje ||
@@ -292,7 +308,11 @@ export default function InstructorDashboard({ onAbrirRevision }) {
       setErrorTabla("");
       try {
         const data = await listarSesionesInstructor(claveValida);
-        setSesiones(data.items || []);
+        const items = data.items || [];
+        setSesiones(items);
+        setIdsSeleccionados((prev) =>
+          prev.filter((id) => items.some((item) => item.id === id))
+        );
       } catch (err) {
         if (err.message?.toLowerCase().includes("denegado")) {
           cerrarPorExpiracion("Credenciales inválidas o revocadas. Ingresa tu clave nuevamente.");
@@ -335,6 +355,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     limpiarSesionInstructor();
     setInstructorKey("");
     setSesiones([]);
+    setIdsSeleccionados([]);
     setAsignacionCreada(null);
     setErrorAuth("");
   }
@@ -425,6 +446,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     try {
       await eliminarSesionInstructor(sesionId, claveVigente);
       setSesiones((prev) => prev.filter((item) => item.id !== sesionId));
+      setIdsSeleccionados((prev) => prev.filter((id) => id !== sesionId));
       if (asignacionCreada?.sesion_id === sesionId) {
         setAsignacionCreada(null);
       }
@@ -485,6 +507,50 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     if (filtroEstado === "TODOS") return true;
     return est === filtroEstado;
   });
+
+  const todasVisiblesSeleccionadas =
+    sesionesFiltradas.length > 0 &&
+    sesionesFiltradas.every((s) => idsSeleccionados.includes(s.id));
+
+  function handleSeleccionarTodas() {
+    setModoSeleccion("TODAS");
+    setIdsSeleccionados(sesionesFiltradas.map((s) => s.id));
+  }
+
+  function handleModoUnoAUno() {
+    setModoSeleccion("UNO_A_UNO");
+    if (todasVisiblesSeleccionadas) {
+      setIdsSeleccionados([]);
+    }
+  }
+
+  function handleToggleFila(sesionId) {
+    setModoSeleccion("UNO_A_UNO");
+    setIdsSeleccionados((prev) =>
+      prev.includes(sesionId)
+        ? prev.filter((id) => id !== sesionId)
+        : [...prev, sesionId]
+    );
+  }
+
+  function handleToggleCheckboxEncabezado() {
+    if (todasVisiblesSeleccionadas) {
+      const idsVisibles = new Set(sesionesFiltradas.map((s) => s.id));
+      setIdsSeleccionados((prev) => prev.filter((id) => !idsVisibles.has(id)));
+      setModoSeleccion("UNO_A_UNO");
+    } else {
+      handleSeleccionarTodas();
+    }
+  }
+
+  function handleExportarPdf() {
+    const seleccionadas = sesiones.filter((item) => idsSeleccionados.includes(item.id));
+    if (seleccionadas.length === 0) return;
+
+    const etiquetaVista =
+      TABS_FILTRO.find((t) => t.id === filtroEstado)?.label || "Todas";
+    exportarCalificacionesPdf(seleccionadas, etiquetaVista);
+  }
 
   return (
     <div className="cards-stack">
@@ -761,12 +827,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
         <div className="panel-header">
           <span className="panel-title">Bandeja de Evaluaciones de Estudiantes</span>
           <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-            {[
-              { id: "TODOS", label: "Todas" },
-              { id: "ASIGNADA", label: "Asignadas" },
-              { id: "EN_REVISION", label: "Por calificar" },
-              { id: "CALIFICADA", label: "Calificadas" },
-            ].map((tab) => (
+            {TABS_FILTRO.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -779,6 +840,79 @@ export default function InstructorDashboard({ onAbrirRevision }) {
             ))}
           </div>
         </div>
+
+        {/* Barra de selección y exportación a PDF */}
+        {sesionesFiltradas.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.65rem",
+              flexWrap: "wrap",
+              padding: "0.65rem 0.85rem",
+              marginBottom: "0.85rem",
+              borderRadius: "var(--radius-sm)",
+              backgroundColor: "var(--bg-code)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`btn ${
+                  modoSeleccion === "TODAS" && todasVisiblesSeleccionadas
+                    ? "btn-primary"
+                    : "btn-secondary"
+                }`}
+                style={{ padding: "0.38rem 0.75rem", fontSize: "0.8rem" }}
+                onClick={handleSeleccionarTodas}
+              >
+                <CheckSquare size={14} />
+                Seleccionar todas ({sesionesFiltradas.length})
+              </button>
+
+              <button
+                type="button"
+                className={`btn ${
+                  modoSeleccion === "UNO_A_UNO" ? "btn-primary" : "btn-secondary"
+                }`}
+                style={{ padding: "0.38rem 0.75rem", fontSize: "0.8rem" }}
+                onClick={handleModoUnoAUno}
+              >
+                <ListChecks size={14} />
+                Selección uno a uno
+              </button>
+
+              {idsSeleccionados.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
+                  onClick={() => {
+                    setIdsSeleccionados([]);
+                    setModoSeleccion("UNO_A_UNO");
+                  }}
+                >
+                  Limpiar ({idsSeleccionados.length})
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: "0.42rem 0.85rem", fontSize: "0.82rem" }}
+              disabled={idsSeleccionados.length === 0}
+              onClick={handleExportarPdf}
+            >
+              <FileDown size={15} />
+              {idsSeleccionados.length > 0
+                ? `Exportar PDF (${idsSeleccionados.length})`
+                : "Exportar PDF"}
+            </button>
+          </div>
+        )}
 
         {errorTabla && <div className="error-banner">{errorTabla}</div>}
 
@@ -797,6 +931,15 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                     color: "var(--text-secondary)",
                   }}
                 >
+                  <th style={{ padding: "0.65rem 0.5rem", width: "36px" }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Seleccionar todas las filas visibles"
+                      checked={todasVisiblesSeleccionadas}
+                      onChange={handleToggleCheckboxEncabezado}
+                      style={{ width: "16px", height: "16px", cursor: "pointer" }}
+                    />
+                  </th>
                   <th style={{ padding: "0.65rem 0.5rem" }}>Estudiante</th>
                   <th style={{ padding: "0.65rem 0.5rem" }}>Lenguaje</th>
                   <th style={{ padding: "0.65rem 0.5rem" }}>Estado</th>
@@ -812,12 +955,27 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                   const indiceIa = item.diagnostico_ia?.indice_autoria;
                   const enConfirmacionBorrado = confirmarEliminarId === item.id;
                   const estaEliminando = eliminandoId === item.id;
+                  const estaSeleccionado = idsSeleccionados.includes(item.id);
 
                   return (
                     <tr
                       key={item.id}
-                      style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+                      style={{
+                        borderBottom: "1px solid rgba(255,255,255,0.06)",
+                        backgroundColor: estaSeleccionado
+                          ? "rgba(59, 130, 246, 0.08)"
+                          : "transparent",
+                      }}
                     >
+                      <td style={{ padding: "0.75rem 0.5rem" }}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar evaluación de ${item.estudiante_nombre}`}
+                          checked={estaSeleccionado}
+                          onChange={() => handleToggleFila(item.id)}
+                          style={{ width: "16px", height: "16px", cursor: "pointer" }}
+                        />
+                      </td>
                       <td style={{ padding: "0.75rem 0.5rem" }}>
                         <strong>{item.estudiante_nombre}</strong>
                         {item.contacto_estudiante && (
