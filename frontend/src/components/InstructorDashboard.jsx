@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ClipboardList,
@@ -11,6 +11,7 @@ import {
   MessageCircle,
   PlusCircle,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import {
@@ -20,7 +21,53 @@ import {
   verificarClaveInstructor,
 } from "../services/api";
 
-const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_key";
+const STORAGE_KEY_LEGACY = "defensa_instructor_key";
+const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_session";
+const DURACION_MAXIMA_MS = 20 * 60 * 1000; // 20 minutos máximo por sesión
+const INACTIVIDAD_MAXIMA_MS = 10 * 60 * 1000; // 10 minutos sin actividad
+
+function guardarSesionInstructor(clave) {
+  sessionStorage.removeItem(STORAGE_KEY_LEGACY);
+  const ahora = Date.now();
+  sessionStorage.setItem(
+    STORAGE_KEY_INSTRUCTOR,
+    JSON.stringify({
+      key: clave,
+      expiresAt: ahora + DURACION_MAXIMA_MS,
+      lastActivity: ahora,
+    })
+  );
+}
+
+function limpiarSesionInstructor() {
+  sessionStorage.removeItem(STORAGE_KEY_LEGACY);
+  sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+}
+
+function leerSesionInstructor() {
+  sessionStorage.removeItem(STORAGE_KEY_LEGACY);
+  const raw = sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR);
+  if (!raw) return null;
+
+  try {
+    const data = JSON.parse(raw);
+    const ahora = Date.now();
+    if (
+      !data?.key ||
+      typeof data.expiresAt !== "number" ||
+      typeof data.lastActivity !== "number" ||
+      ahora > data.expiresAt ||
+      ahora - data.lastActivity > INACTIVIDAD_MAXIMA_MS
+    ) {
+      limpiarSesionInstructor();
+      return null;
+    }
+    return data.key;
+  } catch {
+    limpiarSesionInstructor();
+    return null;
+  }
+}
 
 const GRUPOS_LENGUAJES = [
   {
@@ -145,9 +192,7 @@ export function construirUrlCorreo(contacto, asunto, cuerpo) {
 }
 
 export default function InstructorDashboard({ onAbrirRevision }) {
-  const [instructorKey, setInstructorKey] = useState(
-    () => sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR) || ""
-  );
+  const [instructorKey, setInstructorKey] = useState(() => leerSesionInstructor() || "");
   const [claveInput, setClaveInput] = useState("");
   const [autenticando, setAutenticando] = useState(false);
   const [errorAuth, setErrorAuth] = useState("");
@@ -169,26 +214,93 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   const [asignacionCreada, setAsignacionCreada] = useState(null);
   const [copiadoId, setCopiadoId] = useState("");
 
+  const ultimaActualizacionActividadRef = useRef(0);
+
+  const cerrarPorExpiracion = useCallback((mensaje) => {
+    limpiarSesionInstructor();
+    setInstructorKey("");
+    setSesiones([]);
+    setAsignacionCreada(null);
+    setErrorAuth(
+      mensaje ||
+        "Tu sesión de instructor expiró por seguridad. Ingresa nuevamente tu clave de administrador."
+    );
+  }, []);
+
+  // Vigilancia continua de expiración e inactividad
+  useEffect(() => {
+    if (!instructorKey) return;
+
+    function verificarVigencia() {
+      const vigente = leerSesionInstructor();
+      if (!vigente) {
+        cerrarPorExpiracion();
+      }
+    }
+
+    function registrarActividad() {
+      const ahora = Date.now();
+      if (ahora - ultimaActualizacionActividadRef.current < 15000) return;
+      ultimaActualizacionActividadRef.current = ahora;
+
+      const raw = sessionStorage.getItem(STORAGE_KEY_INSTRUCTOR);
+      if (!raw) return;
+      try {
+        const data = JSON.parse(raw);
+        if (ahora > data.expiresAt || ahora - data.lastActivity > INACTIVIDAD_MAXIMA_MS) {
+          cerrarPorExpiracion();
+          return;
+        }
+        data.lastActivity = ahora;
+        sessionStorage.setItem(STORAGE_KEY_INSTRUCTOR, JSON.stringify(data));
+      } catch {
+        cerrarPorExpiracion();
+      }
+    }
+
+    const intervalo = setInterval(verificarVigencia, 10000);
+    document.addEventListener("visibilitychange", verificarVigencia);
+    window.addEventListener("mousedown", registrarActividad, { passive: true });
+    window.addEventListener("keydown", registrarActividad, { passive: true });
+    window.addEventListener("touchstart", registrarActividad, { passive: true });
+
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", verificarVigencia);
+      window.removeEventListener("mousedown", registrarActividad);
+      window.removeEventListener("keydown", registrarActividad);
+      window.removeEventListener("touchstart", registrarActividad);
+    };
+  }, [instructorKey, cerrarPorExpiracion]);
+
+  const cargarSesiones = useCallback(
+    async (clave) => {
+      const claveValida = leerSesionInstructor() || clave;
+      if (!claveValida) {
+        cerrarPorExpiracion();
+        return;
+      }
+
+      setCargandoLista(true);
+      try {
+        const data = await listarSesionesInstructor(claveValida);
+        setSesiones(data.items || []);
+      } catch (err) {
+        if (err.message?.toLowerCase().includes("denegado")) {
+          cerrarPorExpiracion("Credenciales inválidas o revocadas. Ingresa tu clave nuevamente.");
+        }
+      } finally {
+        setCargandoLista(false);
+      }
+    },
+    [cerrarPorExpiracion]
+  );
+
   useEffect(() => {
     if (instructorKey) {
       cargarSesiones(instructorKey);
     }
-  }, [instructorKey]);
-
-  async function cargarSesiones(clave) {
-    setCargandoLista(true);
-    try {
-      const data = await listarSesionesInstructor(clave);
-      setSesiones(data.items || []);
-    } catch (err) {
-      if (err.message?.toLowerCase().includes("denegado")) {
-        sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
-        setInstructorKey("");
-      }
-    } finally {
-      setCargandoLista(false);
-    }
-  }
+  }, [instructorKey, cargarSesiones]);
 
   async function handleLogin(e) {
     e.preventDefault();
@@ -198,7 +310,8 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     setErrorAuth("");
     try {
       await verificarClaveInstructor(clave);
-      sessionStorage.setItem(STORAGE_KEY_INSTRUCTOR, clave);
+      guardarSesionInstructor(clave);
+      ultimaActualizacionActividadRef.current = Date.now();
       setInstructorKey(clave);
       setClaveInput("");
     } catch (err) {
@@ -209,10 +322,11 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   }
 
   function handleLogout() {
-    sessionStorage.removeItem(STORAGE_KEY_INSTRUCTOR);
+    limpiarSesionInstructor();
     setInstructorKey("");
     setSesiones([]);
     setAsignacionCreada(null);
+    setErrorAuth("");
   }
 
   function cargarPlantillaDemo(caso) {
@@ -227,6 +341,12 @@ export default function InstructorDashboard({ onAbrirRevision }) {
 
   async function handleAsignarCaso(e) {
     e.preventDefault();
+    const claveVigente = leerSesionInstructor();
+    if (!claveVigente) {
+      cerrarPorExpiracion();
+      return;
+    }
+
     const lenguajeFinal =
       lenguaje === "OTRO" ? lenguajePersonalizado.trim() : lenguaje;
 
@@ -250,13 +370,13 @@ export default function InstructorDashboard({ onAbrirRevision }) {
           lenguaje: lenguajeFinal,
           codigo_fuente: codigoFuente,
         },
-        instructorKey
+        claveVigente
       );
       setAsignacionCreada(resp);
       setEstudianteNombre("");
       setContactoEstudiante("");
       setCodigoFuente("");
-      await cargarSesiones(instructorKey);
+      await cargarSesiones(claveVigente);
     } catch (err) {
       setErrorCrear(err.message || "Error al generar la auditoría del caso.");
     } finally {
@@ -265,10 +385,16 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   }
 
   async function handleInspeccionarSesion(sesionId) {
+    const claveVigente = leerSesionInstructor();
+    if (!claveVigente) {
+      cerrarPorExpiracion();
+      return;
+    }
+
     setAbriendoId(sesionId);
     try {
-      const detalle = await obtenerDetalleSesionInstructor(sesionId, instructorKey);
-      onAbrirRevision(detalle, instructorKey);
+      const detalle = await obtenerDetalleSesionInstructor(sesionId, claveVigente);
+      onAbrirRevision(detalle, claveVigente);
     } catch (err) {
       alert(err.message || "No se pudo cargar el detalle de la sesión.");
     } finally {
@@ -305,6 +431,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
               id="clave-admin-consola"
               className="input-control"
               type="password"
+              autoComplete="current-password"
               placeholder="Ej. SENA-ADMIN-2026"
               value={claveInput}
               onChange={(e) => setClaveInput(e.target.value)}
@@ -330,10 +457,25 @@ export default function InstructorDashboard({ onAbrirRevision }) {
       {/* Barra superior del Instructor */}
       <div className="panel">
         <div className="panel-header" style={{ marginBottom: 0 }}>
-          <span className="panel-title">
-            <ClipboardList size={18} />
-            Consola del Instructor — Asignación y Calificación
-          </span>
+          <div>
+            <span className="panel-title">
+              <ClipboardList size={18} />
+              Consola del Instructor — Asignación y Calificación
+            </span>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                fontSize: "0.76rem",
+                color: "var(--text-secondary)",
+                marginTop: "0.25rem",
+              }}
+            >
+              <ShieldCheck size={13} color="var(--status-ok)" />
+              Sesión protegida (bloqueo automático tras 10 min de inactividad o 20 min totales)
+            </span>
+          </div>
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
             <button
               type="button"
