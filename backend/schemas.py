@@ -109,5 +109,5 @@ class SesionPublicaResponse(BaseModel):
 
 
 class DecisionInstructorRequest(BaseModel):
-    decision_instructor: Literal["APROBADO", "REFUERZO_ASIGNADO", "SUSTENTACION_REQUERIDA"]
+    decision_instructor: str = Field(min_length=2, max_length=120)
     observacion_instructor: str = Field(default="", max_length=1000)

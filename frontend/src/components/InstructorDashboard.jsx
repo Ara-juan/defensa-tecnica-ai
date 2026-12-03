@@ -20,6 +20,7 @@ import {
   obtenerDetalleSesionInstructor,
   verificarClaveInstructor,
 } from "../services/api";
+import { formatearEtiquetaDictamen } from "./VerdictReport";
 
 const STORAGE_KEY_LEGACY = "defensa_instructor_key";
 const STORAGE_KEY_INSTRUCTOR = "defensa_instructor_session";
@@ -804,7 +805,9 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                         {typeof indiceIa === "number" ? <strong>{indiceIa}%</strong> : "—"}
                       </td>
                       <td style={{ padding: "0.75rem 0.5rem" }}>
-                        {item.decision_instructor || "PENDIENTE"}
+                        {item.decision_instructor && item.decision_instructor !== "PENDIENTE"
+                          ? formatearEtiquetaDictamen(item.decision_instructor)
+                          : "PENDIENTE"}
                       </td>
                       <td style={{ padding: "0.75rem 0.5rem", textAlign: "right" }}>
                         {estado === "ASIGNADA" ? (
