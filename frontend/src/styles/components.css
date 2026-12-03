@@ -3,13 +3,16 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 1.5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   margin-bottom: 1.25rem;
   padding-bottom: 0.9rem;
   border-bottom: 1px solid var(--border-subtle);
@@ -21,6 +24,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .demo-banner {
@@ -60,6 +64,7 @@
   flex-direction: column;
   gap: 0.4rem;
   margin-bottom: 1rem;
+  min-width: 0;
 }
 
 .field-label {
@@ -71,6 +76,8 @@
 .input-control,
 .select-control,
 .textarea-control {
+  width: 100%;
+  max-width: 100%;
   background-color: var(--bg-code);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -107,6 +114,7 @@
   padding: 0.65rem 1.1rem;
   cursor: pointer;
   border: 1px solid transparent;
+  text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -147,8 +155,10 @@
   border-color: var(--border-strong);
 }
 
-/* Visor de código con líneas resaltadas */
+/* Visor de código con scroll horizontal contenido y líneas resaltadas */
 .code-viewer {
+  width: 100%;
+  max-width: 100%;
   background-color: var(--bg-code);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -161,8 +171,10 @@
 
 .code-line {
   display: grid;
-  grid-template-columns: 46px 1fr;
-  padding: 0.15rem 0.75rem;
+  grid-template-columns: 46px max-content;
+  width: max-content;
+  min-width: 100%;
+  padding: 0.15rem 1rem 0.15rem 0.75rem;
   border-left: 3px solid transparent;
 }
 
@@ -200,6 +212,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
+  flex-shrink: 0;
 }
 
 .timer-box.urgent {
@@ -211,7 +224,7 @@
 .telemetry-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: 0.5rem;
   margin-bottom: 1rem;
 }
 
@@ -239,6 +252,7 @@
   padding: 0.25rem 0.6rem;
   border-radius: var(--radius-sm);
   margin-bottom: 0.65rem;
+  max-width: 100%;
 }
 
 .question-prompt {
@@ -246,12 +260,14 @@
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Reporte de veredicto */
 .verdict-hero {
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: 180px minmax(0, 1fr);
   gap: 1.5rem;
   align-items: center;
   margin-bottom: 1.5rem;
@@ -293,6 +309,7 @@
   padding: 0.35rem 0.75rem;
   border-radius: var(--radius-sm);
   margin-bottom: 0.6rem;
+  max-width: 100%;
 }
 
 .badge-ok {
@@ -317,6 +334,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  min-width: 0;
 }
 
 .audit-item {
@@ -324,12 +342,15 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .audit-item-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.45rem;
   font-weight: 600;
@@ -344,4 +365,40 @@
   border-radius: var(--radius-md);
   margin-bottom: 1rem;
   font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 980px) {
+  .code-viewer {
+    max-height: 340px;
+  }
+}
+
+@media (max-width: 600px) {
+  .panel {
+    padding: 1rem;
+    border-radius: var(--radius-md);
+  }
+
+  .panel-title {
+    font-size: 0.96rem;
+  }
+
+  .code-viewer {
+    max-height: 280px;
+    font-size: 0.76rem;
+  }
+
+  .code-line {
+    grid-template-columns: 38px max-content;
+    padding: 0.15rem 0.75rem 0.15rem 0.5rem;
+  }
+
+  .line-number {
+    padding-right: 0.65rem;
+  }
+
+  .question-prompt {
+    font-size: 0.95rem;
+  }
 }

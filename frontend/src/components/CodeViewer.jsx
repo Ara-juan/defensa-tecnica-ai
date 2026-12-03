@@ -1,5 +1,18 @@
+import { useEffect, useRef } from "react";
+
 export default function CodeViewer({ codigo, lineaInicio = null, lineaFin = null, lenguaje }) {
-  const lineas = codigo.split("\n");
+  const lineas = (codigo || "").split("\n");
+  const contenedorRef = useRef(null);
+  const primeraLineaRef = useRef(null);
+
+  useEffect(() => {
+    if (primeraLineaRef.current && contenedorRef.current) {
+      primeraLineaRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+  }, [lineaInicio, lineaFin, codigo]);
 
   return (
     <div className="panel">
@@ -12,7 +25,12 @@ export default function CodeViewer({ codigo, lineaInicio = null, lineaFin = null
         )}
       </div>
 
-      <div className="code-viewer" role="region" aria-label="Visor de código numerado">
+      <div
+        ref={contenedorRef}
+        className="code-viewer"
+        role="region"
+        aria-label="Visor de código numerado"
+      >
         {lineas.map((texto, idx) => {
           const numero = idx + 1;
           const estaResaltada =
@@ -20,10 +38,12 @@ export default function CodeViewer({ codigo, lineaInicio = null, lineaFin = null
             lineaFin !== null &&
             numero >= lineaInicio &&
             numero <= lineaFin;
+          const esPrimeraResaltada = lineaInicio !== null && numero === lineaInicio;
 
           return (
             <div
               key={numero}
+              ref={esPrimeraResaltada ? primeraLineaRef : null}
               className={`code-line ${estaResaltada ? "highlighted" : ""}`}
             >
               <span className="line-number">{numero}</span>
