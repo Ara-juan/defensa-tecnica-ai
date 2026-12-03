@@ -19,6 +19,7 @@ from services.evaluator_agent import evaluar_respuestas_defensa
 from services.supabase_client import (
     actualizar_sesion_defensa,
     crear_sesion_defensa,
+    eliminar_sesion_defensa,
     get_supabase,
     listar_ultimas_sesiones,
     obtener_sesion_defensa,
@@ -84,6 +85,18 @@ def detalle_sesion_instructor(
     if not sesion:
         raise HTTPException(status_code=404, detail="Sesión de defensa no encontrada.")
     return sesion
+
+
+@app.delete("/api/instructor/sesiones/{sesion_id}")
+def borrar_sesion_instructor(
+    sesion_id: str,
+    x_instructor_key: str | None = Header(default=None),
+):
+    _validar_credencial_instructor(x_instructor_key)
+    eliminado = eliminar_sesion_defensa(sesion_id)
+    if not eliminado:
+        raise HTTPException(status_code=404, detail="Sesión de defensa no encontrada.")
+    return {"eliminado": True, "sesion_id": sesion_id}
 
 
 @app.post("/api/defensa/iniciar", response_model=IniciarDefensaResponse)
@@ -180,7 +193,6 @@ def consultar_sesion_estudiante(sesion_id: str):
             decision_instructor=sesion.get("decision_instructor", "PENDIENTE"),
         )
 
-    # Estado CALIFICADA: el estudiante ya puede ver el veredicto oficial liberado por el instructor
     diag = (
         EvaluadorLLMOutput.model_validate(sesion["diagnostico_ia"])
         if sesion.get("diagnostico_ia")

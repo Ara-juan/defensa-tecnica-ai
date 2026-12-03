@@ -62,6 +62,15 @@ export function obtenerDetalleSesionInstructor(sesionId, instructorKey) {
   });
 }
 
+export function eliminarSesionInstructor(sesionId, instructorKey) {
+  return request(`/api/instructor/sesiones/${sesionId}`, {
+    method: "DELETE",
+    headers: {
+      "X-Instructor-Key": instructorKey,
+    },
+  });
+}
+
 export function registrarDecisionInstructor(sesionId, payload, instructorKey) {
   return request(`/api/defensa/${sesionId}/decision`, {
     method: "PATCH",

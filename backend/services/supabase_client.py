@@ -80,6 +80,19 @@ def actualizar_sesion_defensa(sesion_id: str, cambios: dict) -> dict | None:
     return _MEMORIA_FALLBACK[sesion_id]
 
 
+def eliminar_sesion_defensa(sesion_id: str) -> bool:
+    if not _es_uuid_valido(sesion_id):
+        return False
+
+    id_limpio = sesion_id.strip()
+    db = get_supabase()
+    if db is not None:
+        res = db.table("evaluaciones_defensa").delete().eq("id", id_limpio).execute()
+        return bool(res.data)
+
+    return _MEMORIA_FALLBACK.pop(id_limpio, None) is not None
+
+
 def listar_ultimas_sesiones(limite: int = 30) -> list[dict]:
     db = get_supabase()
     if db is not None:

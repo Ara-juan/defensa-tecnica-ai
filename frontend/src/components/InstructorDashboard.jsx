@@ -13,8 +13,11 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  X,
 } from "lucide-react";
 import {
+  eliminarSesionInstructor,
   iniciarDefensa,
   listarSesionesInstructor,
   obtenerDetalleSesionInstructor,
@@ -202,6 +205,9 @@ export default function InstructorDashboard({ onAbrirRevision }) {
   const [cargandoLista, setCargandoLista] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState("TODOS");
   const [abriendoId, setAbriendoId] = useState("");
+  const [confirmarEliminarId, setConfirmarEliminarId] = useState("");
+  const [eliminandoId, setEliminandoId] = useState("");
+  const [errorTabla, setErrorTabla] = useState("");
 
   // Formulario para asignar nueva defensa
   const [mostrarFormulario, setMostrarFormulario] = useState(true);
@@ -283,12 +289,15 @@ export default function InstructorDashboard({ onAbrirRevision }) {
       }
 
       setCargandoLista(true);
+      setErrorTabla("");
       try {
         const data = await listarSesionesInstructor(claveValida);
         setSesiones(data.items || []);
       } catch (err) {
         if (err.message?.toLowerCase().includes("denegado")) {
           cerrarPorExpiracion("Credenciales inválidas o revocadas. Ingresa tu clave nuevamente.");
+        } else {
+          setErrorTabla(err.message || "No se pudo actualizar la tabla de evaluaciones.");
         }
       } finally {
         setCargandoLista(false);
@@ -393,13 +402,37 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     }
 
     setAbriendoId(sesionId);
+    setErrorTabla("");
     try {
       const detalle = await obtenerDetalleSesionInstructor(sesionId, claveVigente);
       onAbrirRevision(detalle, claveVigente);
     } catch (err) {
-      alert(err.message || "No se pudo cargar el detalle de la sesión.");
+      setErrorTabla(err.message || "No se pudo cargar el detalle de la sesión.");
     } finally {
       setAbriendoId("");
+    }
+  }
+
+  async function handleEliminarSesion(sesionId) {
+    const claveVigente = leerSesionInstructor();
+    if (!claveVigente) {
+      cerrarPorExpiracion();
+      return;
+    }
+
+    setEliminandoId(sesionId);
+    setErrorTabla("");
+    try {
+      await eliminarSesionInstructor(sesionId, claveVigente);
+      setSesiones((prev) => prev.filter((item) => item.id !== sesionId));
+      if (asignacionCreada?.sesion_id === sesionId) {
+        setAsignacionCreada(null);
+      }
+      setConfirmarEliminarId("");
+    } catch (err) {
+      setErrorTabla(err.message || "No se pudo eliminar el registro de la base de datos.");
+    } finally {
+      setEliminandoId("");
     }
   }
 
@@ -747,6 +780,8 @@ export default function InstructorDashboard({ onAbrirRevision }) {
           </div>
         </div>
 
+        {errorTabla && <div className="error-banner">{errorTabla}</div>}
+
         {sesionesFiltradas.length === 0 ? (
           <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
             No hay evaluaciones registradas en esta categoría todavía.
@@ -775,6 +810,8 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                   const estado =
                     item.estado || (item.diagnostico_ia ? "EN_REVISION" : "ASIGNADA");
                   const indiceIa = item.diagnostico_ia?.indice_autoria;
+                  const enConfirmacionBorrado = confirmarEliminarId === item.id;
+                  const estaEliminando = eliminandoId === item.id;
 
                   return (
                     <tr
@@ -810,53 +847,103 @@ export default function InstructorDashboard({ onAbrirRevision }) {
                           : "PENDIENTE"}
                       </td>
                       <td style={{ padding: "0.75rem 0.5rem", textAlign: "right" }}>
-                        {estado === "ASIGNADA" ? (
-                          <div
-                            style={{
-                              display: "inline-flex",
-                              gap: "0.4rem",
-                              justifyContent: "flex-end",
-                            }}
-                          >
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            gap: "0.4rem",
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          {estado === "ASIGNADA" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
+                                onClick={() => copiarEnlace(item.id)}
+                              >
+                                {copiadoId === item.id ? <Check size={14} /> : <Copy size={14} />}
+                                {copiadoId === item.id ? "Copiado" : "Enlace"}
+                              </button>
+                              <a
+                                className="btn btn-ghost"
+                                style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
+                                href={construirUrlWhatsApp(
+                                  item.contacto_estudiante,
+                                  `Hola ${item.estudiante_nombre}, aquí tienes el enlace para presentar tu Defensa Técnica Relámpago (${item.lenguaje}): ${construirEnlaceDefensa(item.id)}`
+                                )}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <MessageCircle size={14} />
+                                WhatsApp
+                              </a>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              className="btn btn-secondary"
-                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
-                              onClick={() => copiarEnlace(item.id)}
+                              className="btn btn-primary"
+                              style={{ padding: "0.35rem 0.75rem", fontSize: "0.8rem" }}
+                              disabled={abriendoId === item.id || estaEliminando}
+                              onClick={() => handleInspeccionarSesion(item.id)}
                             >
-                              {copiadoId === item.id ? <Check size={14} /> : <Copy size={14} />}
-                              {copiadoId === item.id ? "Copiado" : "Enlace"}
+                              <Eye size={14} />
+                              {abriendoId === item.id
+                                ? "Cargando..."
+                                : estado === "EN_REVISION"
+                                ? "Calificar entrega"
+                                : "Ver acta / Enviar"}
                             </button>
-                            <a
+                          )}
+
+                          {!enConfirmacionBorrado ? (
+                            <button
+                              type="button"
                               className="btn btn-ghost"
-                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
-                              href={construirUrlWhatsApp(
-                                item.contacto_estudiante,
-                                `Hola ${item.estudiante_nombre}, aquí tienes el enlace para presentar tu Defensa Técnica Relámpago (${item.lenguaje}): ${construirEnlaceDefensa(item.id)}`
-                              )}
-                              target="_blank"
-                              rel="noreferrer"
+                              style={{
+                                padding: "0.35rem 0.55rem",
+                                fontSize: "0.8rem",
+                                color: "#f87171",
+                              }}
+                              title="Eliminar registro de la base de datos"
+                              disabled={estaEliminando}
+                              onClick={() => setConfirmarEliminarId(item.id)}
                             >
-                              <MessageCircle size={14} />
-                              WhatsApp
-                            </a>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            style={{ padding: "0.35rem 0.75rem", fontSize: "0.8rem" }}
-                            disabled={abriendoId === item.id}
-                            onClick={() => handleInspeccionarSesion(item.id)}
-                          >
-                            <Eye size={14} />
-                            {abriendoId === item.id
-                              ? "Cargando..."
-                              : estado === "EN_REVISION"
-                              ? "Calificar entrega"
-                              : "Ver acta / Enviar"}
-                          </button>
-                        )}
+                              <Trash2 size={14} />
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{
+                                  padding: "0.35rem 0.65rem",
+                                  fontSize: "0.78rem",
+                                  backgroundColor: "var(--status-danger-bg)",
+                                  borderColor: "var(--status-danger)",
+                                  color: "#fecaca",
+                                }}
+                                disabled={estaEliminando}
+                                onClick={() => handleEliminarSesion(item.id)}
+                              >
+                                <Trash2 size={13} />
+                                {estaEliminando ? "Borrando..." : "Confirmar"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost"
+                                style={{ padding: "0.35rem 0.5rem", fontSize: "0.78rem" }}
+                                title="Cancelar"
+                                disabled={estaEliminando}
+                                onClick={() => setConfirmarEliminarId("")}
+                              >
+                                <X size={14} />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
