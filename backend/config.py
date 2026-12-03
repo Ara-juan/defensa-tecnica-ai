@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_key: str = ""
     allowed_origins: str = "*"
-    instructor_access_key: str = "SENA-ADMIN-2026"
+    instructor_access_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

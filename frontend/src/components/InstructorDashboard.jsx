@@ -223,7 +223,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
     setAsignacionCreada(null);
     setErrorAuth(
       mensaje ||
-        "Tu sesión de instructor expiró por seguridad. Ingresa nuevamente tu clave de administrador."
+        "Tu sesión de instructor expiró por seguridad. Ingresa nuevamente tu clave privada."
     );
   }, []);
 
@@ -315,7 +315,7 @@ export default function InstructorDashboard({ onAbrirRevision }) {
       setInstructorKey(clave);
       setClaveInput("");
     } catch (err) {
-      setErrorAuth(err.message || "Clave de administrador inválida.");
+      setErrorAuth(err.message || "Clave de instructor inválida.");
     } finally {
       setAutenticando(false);
     }
@@ -419,20 +419,20 @@ export default function InstructorDashboard({ onAbrirRevision }) {
           </span>
         </div>
         <p style={{ fontSize: "0.9rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
-          Ingresa tu clave de administrador para asignar casos de código a los estudiantes, revisar
-          la bandeja de sustentaciones y emitir dictámenes oficiales.
+          Ingresa tu clave privada de docente para asignar casos de código a los estudiantes,
+          revisar la bandeja de sustentaciones y emitir dictámenes oficiales.
         </p>
         <form onSubmit={handleLogin}>
           <div className="field-group">
             <label className="field-label" htmlFor="clave-admin-consola">
-              Clave de administrador
+              Clave de acceso docente
             </label>
             <input
               id="clave-admin-consola"
               className="input-control"
               type="password"
               autoComplete="current-password"
-              placeholder="Ej. SENA-ADMIN-2026"
+              placeholder="Ingresa tu clave privada de docente"
               value={claveInput}
               onChange={(e) => setClaveInput(e.target.value)}
             />
